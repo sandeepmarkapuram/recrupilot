@@ -14,7 +14,7 @@ const env = (key: string): string | undefined => {
   return v && !v.startsWith('YOUR_') ? v : undefined;
 };
 
-const PORT = Number(process.env.PORT ?? 8001);
+const PORT = Number(process.env.PORT) || 8001;
 const GROQ_API_KEY = env('GROQ_API_KEY');
 const SUPABASE_URL = env('SUPABASE_URL');
 const SUPABASE_KEY = env('SUPABASE_SERVICE_ROLE_KEY');
@@ -137,11 +137,23 @@ async function handleCommand(text: string, channel: 'text' | 'voice') {
 }
 
 const app = express();
-app.use(cors());
+const ALLOWED_ORIGINS = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  ...(process.env.FRONTEND_URL ?? '')
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean),
+];
+app.use(cors({ origin: (origin, cb) => cb(null, !origin || ALLOWED_ORIGINS.includes(origin)) }));
 app.use(express.json({ limit: '1mb' }));
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
 
-app.get(['/', '/health'], (_req: Request, res: Response) => {
+app.get('/health', (_req: Request, res: Response) => {
+  res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() });
+});
+
+app.get('/', (_req: Request, res: Response) => {
   res.json({ ok: true, service: 'recrupilot-worker', groq: Boolean(GROQ_API_KEY), supabase: Boolean(supabase) });
 });
 
@@ -285,6 +297,6 @@ app.post('/api/screening/evaluate', async (req: Request, res: Response) => {
   }
 });
 
-app.listen(PORT, () => {
+app.listen(PORT, '0.0.0.0', () => {
   console.log(`RecruPilot worker on http://localhost:${PORT} (groq: ${Boolean(GROQ_API_KEY)}, supabase: ${Boolean(supabase)})`);
 });

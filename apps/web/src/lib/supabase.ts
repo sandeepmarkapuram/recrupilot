@@ -10,4 +10,4 @@ const anonKey = real(import.meta.env.VITE_SUPABASE_ANON_KEY);
 export const supabase: SupabaseClient | null =
   url && anonKey && URL.canParse(url) ? createClient(url, anonKey) : null;
 
-export const WORKER_URL: string = import.meta.env.VITE_WORKER_URL ?? 'http://localhost:8001';
+export const WORKER_URL: string = import.meta.env.VITE_WORKER_URL || 'http://localhost:8001';
