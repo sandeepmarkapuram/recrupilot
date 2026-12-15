@@ -1,3 +1,4 @@
+import { groqChatCompletion } from './groq.js';
 import { chromium, type Browser, type Page } from 'playwright';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -72,7 +73,6 @@ export interface SourcingOptions {
 }
 
 const NAV_TIMEOUT = 20_000;
-const GROQ_MODEL = 'llama-3.3-70b-versatile';
 
 /** Skills recognised in bios and snippets, in addition to whatever the request asked for. */
 const KNOWN_SKILLS = [
@@ -298,15 +298,8 @@ function heuristicNormalize(p: RawProfile, req: SourcingRequest): NormalizedCand
 async function groqNormalize(
   raw: RawProfile[],
   req: SourcingRequest,
-  apiKey: string,
 ): Promise<NormalizedCandidate[]> {
-  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: GROQ_MODEL,
-      temperature: 0,
-      response_format: { type: 'json_object' },
+  const content = await groqChatCompletion({
       messages: [
         {
           role: 'system',
@@ -335,15 +328,8 @@ async function groqNormalize(
           }),
         },
       ],
-    }),
   });
-  if (!res.ok) {
-    const errBody = await res.text();
-    console.error(`Groq sourcer error ${res.status}:`, errBody);
-    throw new Error(`Groq ${res.status}: ${errBody.slice(0, 200)}`);
-  }
-  const body = (await res.json()) as { choices: { message: { content: string } }[] };
-  const parsed = JSON.parse(body.choices[0].message.content) as { candidates?: Partial<NormalizedCandidate>[] };
+  const parsed = JSON.parse(content) as { candidates?: Partial<NormalizedCandidate>[] };
 
   // Trust the model only for fields it can improve; url and portal always come from the scrape.
   const byUrl = new Map((parsed.candidates ?? []).map((c) => [c.profile_url, c]));
@@ -443,7 +429,7 @@ export async function runPlaywrightSourcing(
   if (raw.length) {
     if (opts.groqApiKey) {
       try {
-        normalized = await groqNormalize(raw, req, opts.groqApiKey);
+        normalized = await groqNormalize(raw, req);
         enrichment = 'groq';
       } catch (e) {
         console.warn('[sourcer] Groq enrichment failed, using heuristics:', e);

@@ -1,3 +1,4 @@
+import { groqChatCompletion, groqTranscribeAudio } from './groq.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 export interface QaPair {
@@ -32,21 +33,12 @@ export class ScreeningError extends Error {
   }
 }
 
-export async function transcribeAudio(apiKey: string, file: { buffer: Buffer; mimetype: string; originalname?: string }): Promise<string> {
-  const form = new FormData();
-  form.append('file', new Blob([new Uint8Array(file.buffer)], { type: file.mimetype }), file.originalname || 'answer.webm');
-  form.append('model', 'whisper-large-v3-turbo');
-  const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}` },
-    body: form,
-  });
-  if (!res.ok) {
-    const errBody = await res.text();
-    console.error(`Groq transcription error ${res.status}:`, errBody);
-    throw new ScreeningError(`Groq transcription failed (${res.status}): ${errBody.slice(0, 200)}`, 502);
+export async function transcribeAudio(file: { buffer: Buffer; mimetype: string; originalname?: string }): Promise<string> {
+  try {
+    return await groqTranscribeAudio(file);
+  } catch (e) {
+    throw new ScreeningError(e instanceof Error ? e.message : 'Transcription failed', 502);
   }
-  return ((await res.json()) as { text: string }).text.trim();
 }
 
 const clamp = (n: unknown) => Math.max(0, Math.min(100, Math.round(Number(n) || 0)));
@@ -56,14 +48,11 @@ export function recommendationFor(score: number): Recommendation {
   return score >= 85 ? 'Strong Proceed' : score >= 70 ? 'Proceed' : score >= 50 ? 'Borderline' : 'Reject';
 }
 
-export async function gradeScreening(apiKey: string, role: string, pairs: QaPair[]): Promise<ScreeningResult> {
-  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: 'llama-3.3-70b-versatile',
+export async function gradeScreening(role: string, pairs: QaPair[]): Promise<ScreeningResult> {
+  let content: string;
+  try {
+    content = await groqChatCompletion({
       temperature: 0.1,
-      response_format: { type: 'json_object' },
       messages: [
         {
           role: 'system',
@@ -77,17 +66,13 @@ export async function gradeScreening(apiKey: string, role: string, pairs: QaPair
         },
         { role: 'user', content: JSON.stringify({ role, items: pairs.map(({ question, expected_answer, candidate_answer }) => ({ question, expected_answer, candidate_answer })) }) },
       ],
-    }),
-  });
-  if (!res.ok) {
-    const errBody = await res.text();
-    console.error(`Groq grading error ${res.status}:`, errBody);
-    throw new ScreeningError(`Groq grading failed (${res.status}): ${errBody.slice(0, 200)}`, 502);
+    });
+  } catch (e) {
+    throw new ScreeningError(e instanceof Error ? e.message : 'Grading failed', 502);
   }
-  const body = (await res.json()) as { choices: { message: { content: string } }[] };
   let raw: Record<string, unknown>;
   try {
-    raw = JSON.parse(body.choices[0].message.content) as Record<string, unknown>;
+    raw = JSON.parse(content) as Record<string, unknown>;
   } catch {
     throw new ScreeningError('Groq returned invalid JSON', 502);
   }

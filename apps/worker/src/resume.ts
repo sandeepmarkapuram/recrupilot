@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { groqChatCompletion } from './groq.js';
 import { PDFParse } from 'pdf-parse';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -31,28 +32,20 @@ export class ResumeError extends Error {
 
 const MAX_RESUME_CHARS = 24_000;
 
-async function groqJson(apiKey: string, system: string, user: string): Promise<Record<string, unknown>> {
-  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: 'llama-3.3-70b-versatile',
-      temperature: 0,
-      response_format: { type: 'json_object' },
+async function groqJson(system: string, user: string): Promise<Record<string, unknown>> {
+  let content: string;
+  try {
+    content = await groqChatCompletion({
       messages: [
         { role: 'system', content: system },
         { role: 'user', content: user },
       ],
-    }),
-  });
-  if (!res.ok) {
-    const errBody = await res.text();
-    console.error(`Groq resume error ${res.status}:`, errBody);
-    throw new ResumeError(`Groq request failed (${res.status}): ${errBody.slice(0, 200)}`, 502);
+    });
+  } catch (e) {
+    throw new ResumeError(e instanceof Error ? e.message : 'Groq request failed', 502);
   }
-  const body = (await res.json()) as { choices: { message: { content: string } }[] };
   try {
-    return JSON.parse(body.choices[0].message.content) as Record<string, unknown>;
+    return JSON.parse(content) as Record<string, unknown>;
   } catch {
     throw new ResumeError('Groq returned invalid JSON', 502);
   }
@@ -73,9 +66,8 @@ export async function extractPdfText(buffer: Buffer): Promise<string> {
   }
 }
 
-export async function parseResume(apiKey: string, text: string): Promise<ParsedResume> {
+export async function parseResume(text: string): Promise<ParsedResume> {
   const raw = await groqJson(
-    apiKey,
     'You extract structured data from a resume. Reply with JSON only: ' +
       '{"full_name": string, "email": string|null, "phone": string|null, "current_title": string, ' +
       '"experience_years": number|null (total professional experience, null if unclear), "location": string|null, ' +
@@ -97,12 +89,10 @@ export async function parseResume(apiKey: string, text: string): Promise<ParsedR
 }
 
 export async function scoreMatch(
-  apiKey: string,
   candidate: ParsedResume,
   job: { id: string; title: string; location?: string | null },
 ): Promise<MatchAnalysis> {
   const raw = await groqJson(
-    apiKey,
     'You score how well a candidate fits a job order. Reply with JSON only: ' +
       '{"match_score": integer 0-100, "match_reasoning": string}. "match_reasoning" is exactly two concise bullet points, ' +
       'each starting with "• " and separated by a newline.',

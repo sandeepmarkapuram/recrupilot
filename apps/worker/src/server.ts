@@ -5,6 +5,7 @@ import multer from 'multer';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { extractPdfText, parseResume, ResumeError, saveResumeCandidate, scoreMatch, type MatchAnalysis } from './resume.js';
 import { gradeScreening, saveSession, ScreeningError, transcribeAudio, type QaPair } from './screening.js';
+import { groqChatCompletion, groqTranscribeAudio } from './groq.js';
 import { runPlaywrightSourcing, type SourcingRequest } from './sourcer.js';
 
 /** Treats empty values and `YOUR_…` placeholders as unset. */
@@ -57,13 +58,7 @@ function parseLocally(text: string): ParsedCommand {
 }
 
 async function parseWithGroq(text: string): Promise<ParsedCommand> {
-  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${GROQ_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: 'llama-3.3-70b-versatile',
-      temperature: 0,
-      response_format: { type: 'json_object' },
+  const content = await groqChatCompletion({
       messages: [
         {
           role: 'system',
@@ -74,15 +69,8 @@ async function parseWithGroq(text: string): Promise<ParsedCommand> {
         },
         { role: 'user', content: text },
       ],
-    }),
   });
-  if (!res.ok) {
-    const errBody = await res.text();
-    console.error(`Groq chat error ${res.status}:`, errBody);
-    throw new Error(`Groq chat ${res.status}: ${errBody.slice(0, 200)}`);
-  }
-  const body = (await res.json()) as { choices: { message: { content: string } }[] };
-  return JSON.parse(body.choices[0].message.content) as ParsedCommand;
+  return JSON.parse(content) as ParsedCommand;
 }
 
 /** Coerces regex- or Groq-parsed params into a SourcingRequest. */
@@ -202,21 +190,8 @@ app.post('/api/command/voice', upload.single('audio'), async (req: Request, res:
     return;
   }
   try {
-    const form = new FormData();
-    form.append('file', new Blob([new Uint8Array(req.file.buffer)], { type: req.file.mimetype }), req.file.originalname || 'command.webm');
-    form.append('model', 'whisper-large-v3-turbo');
-    const tr = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${GROQ_API_KEY}` },
-      body: form,
-    });
-    if (!tr.ok) {
-    const errBody = await tr.text();
-    console.error(`Groq transcription error ${tr.status}:`, errBody);
-    throw new Error(`Groq transcription ${tr.status}: ${errBody.slice(0, 200)}`);
-  }
-    const { text } = (await tr.json()) as { text: string };
-    res.json(await handleCommand(text.trim(), 'voice'));
+    const text = await groqTranscribeAudio(req.file);
+    res.json(await handleCommand(text, 'voice'));
   } catch (e) {
     res.status(502).json({ error: e instanceof Error ? e.message : 'Voice command failed' });
   }
@@ -236,14 +211,14 @@ app.post('/api/candidates/upload-resume', upload.single('resume'), async (req: R
     const jobOrderId = typeof req.body?.jobOrderId === 'string' ? req.body.jobOrderId.trim() : '';
     const text = await extractPdfText(req.file.buffer);
     if (text.length < 30) throw new ResumeError('No readable text found in this PDF (scanned image resumes are not supported).', 422);
-    const parsed = await parseResume(GROQ_API_KEY, text);
+    const parsed = await parseResume(text);
 
     let match: MatchAnalysis | null = null;
     if (jobOrderId) {
       const { data: job, error } = await supabase.from('job_orders').select('id, title, location').eq('id', jobOrderId).maybeSingle();
       if (error) throw new ResumeError(`Job order lookup failed: ${error.message}`, 500);
       if (!job) throw new ResumeError('Job order not found.', 404);
-      match = await scoreMatch(GROQ_API_KEY, parsed, job);
+      match = await scoreMatch(parsed, job);
     }
     const candidate = await saveResumeCandidate(supabase, parsed, text, match);
     res.json({ candidate, match });
@@ -264,7 +239,7 @@ app.post('/api/screening/transcribe', upload.single('audio'), async (req: Reques
     return;
   }
   try {
-    res.json({ transcript: await transcribeAudio(GROQ_API_KEY, req.file) });
+    res.json({ transcript: await transcribeAudio(req.file) });
   } catch (e) {
     res.status(e instanceof ScreeningError ? e.status : 502).json({ error: e instanceof Error ? e.message : 'Transcription failed' });
   }
@@ -294,7 +269,7 @@ app.post('/api/screening/evaluate', async (req: Request, res: Response) => {
       const { data } = await supabase.from('job_orders').select('title').eq('id', jobId).maybeSingle();
       if (data?.title) role = String(data.title);
     }
-    const result = await gradeScreening(GROQ_API_KEY, role, pairs);
+    const result = await gradeScreening(role, pairs);
     let saved: { session: unknown; stageUpdated: boolean } | null = null;
     let saveError: string | undefined;
     if (supabase) {
