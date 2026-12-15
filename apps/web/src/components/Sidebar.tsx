@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
-import { ClipboardCheck, Columns3, Moon, Plane, Sun, Users } from 'lucide-react';
+import { ClipboardCheck, Columns3, Mic, Moon, Plane, Sun, Users } from 'lucide-react';
 import { useRealtimeStatus } from '../lib/useTable';
 
 const links = [
   { to: '/candidates', label: 'Talent Pool', icon: Users },
   { to: '/pipeline', label: 'Pipeline', icon: Columns3 },
+  { to: '/voice-screen', label: 'Voice Screen', icon: Mic },
   { to: '/team', label: 'Team & EOD', icon: ClipboardCheck },
 ];
 

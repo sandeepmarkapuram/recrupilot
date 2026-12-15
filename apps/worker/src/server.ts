@@ -4,6 +4,7 @@ import express, { type Request, type Response } from 'express';
 import multer from 'multer';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { extractPdfText, parseResume, ResumeError, saveResumeCandidate, scoreMatch, type MatchAnalysis } from './resume.js';
+import { gradeScreening, saveSession, ScreeningError, transcribeAudio, type QaPair } from './screening.js';
 import { runPlaywrightSourcing, type SourcingRequest } from './sourcer.js';
 
 /** Treats empty values and `YOUR_…` placeholders as unset. */
@@ -241,6 +242,63 @@ app.post('/api/candidates/upload-resume', upload.single('resume'), async (req: R
   } catch (e) {
     const status = e instanceof ResumeError ? e.status : 500;
     res.status(status).json({ error: e instanceof Error ? e.message : 'Resume upload failed' });
+  }
+});
+
+/** Transcribes one recorded interview answer with Groq Whisper. */
+app.post('/api/screening/transcribe', upload.single('audio'), async (req: Request, res: Response) => {
+  if (!req.file) {
+    res.status(400).json({ error: 'Multipart field "audio" is required.' });
+    return;
+  }
+  if (!GROQ_API_KEY) {
+    res.status(503).json({ error: 'Transcription needs GROQ_API_KEY in apps/worker/.env. Type the answer instead.' });
+    return;
+  }
+  try {
+    res.json({ transcript: await transcribeAudio(GROQ_API_KEY, req.file) });
+  } catch (e) {
+    res.status(e instanceof ScreeningError ? e.status : 502).json({ error: e instanceof Error ? e.message : 'Transcription failed' });
+  }
+});
+
+/** Grades a finished screening against the recruiter's expected answers and stores the session. */
+app.post('/api/screening/evaluate', async (req: Request, res: Response) => {
+  const { candidateId, jobOrderId, templateId, qaPairs } = (req.body ?? {}) as Record<string, unknown>;
+  if (typeof candidateId !== 'string' || !candidateId || !Array.isArray(qaPairs) || qaPairs.length === 0) {
+    res.status(400).json({ error: 'Body needs "candidateId" and a non-empty "qaPairs" array.' });
+    return;
+  }
+  if (!GROQ_API_KEY) {
+    res.status(503).json({ error: 'Grading needs GROQ_API_KEY in apps/worker/.env.' });
+    return;
+  }
+  const pairs: QaPair[] = (qaPairs as Record<string, unknown>[]).map((p) => ({
+    question: String(p.question ?? ''),
+    expected_answer: String(p.expected_answer ?? ''),
+    candidate_answer: String(p.candidate_answer ?? ''),
+    weight: Math.max(0, Number(p.weight) || 1),
+  }));
+  try {
+    let role = 'the role';
+    const jobId = typeof jobOrderId === 'string' && jobOrderId ? jobOrderId : null;
+    if (supabase && jobId) {
+      const { data } = await supabase.from('job_orders').select('title').eq('id', jobId).maybeSingle();
+      if (data?.title) role = String(data.title);
+    }
+    const result = await gradeScreening(GROQ_API_KEY, role, pairs);
+    let saved: { session: unknown; stageUpdated: boolean } | null = null;
+    let saveError: string | undefined;
+    if (supabase) {
+      try {
+        saved = await saveSession(supabase, { candidateId, jobOrderId: jobId, templateId: typeof templateId === 'string' && templateId ? templateId : null }, result);
+      } catch (e) {
+        saveError = e instanceof Error ? e.message : 'Saving failed';
+      }
+    }
+    res.json({ ...result, session: saved?.session ?? null, stage_updated: saved?.stageUpdated ?? false, save_error: saveError });
+  } catch (e) {
+    res.status(e instanceof ScreeningError ? e.status : 500).json({ error: e instanceof Error ? e.message : 'Evaluation failed' });
   }
 });
 

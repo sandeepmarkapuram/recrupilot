@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Briefcase, Building2, ExternalLink, History, MapPin, Sparkles, Target, UserPlus } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Briefcase, Building2, ExternalLink, History, MapPin, Mic, Sparkles, Target, UserPlus } from 'lucide-react';
 import { demoClients, demoJobOrders, demoSubmissions } from '../lib/demo';
 import { timeAgo } from '../lib/format';
 import { toast } from '../lib/toast';
@@ -23,6 +24,7 @@ export function CandidateDrawer({ candidate, onClose }: { candidate: Candidate; 
   const jobOrders = useTable<JobOrder>('job_orders', demoJobOrders);
   const submissions = useTable<ClientSubmission>('client_submissions', demoSubmissions);
 
+  const navigate = useNavigate();
   const [clientId, setClientId] = useState('');
   const [jobOrderId, setJobOrderId] = useState('');
   const [saving, setSaving] = useState(false);
@@ -87,6 +89,13 @@ export function CandidateDrawer({ candidate, onClose }: { candidate: Candidate; 
         </div>
       }
     >
+      <button
+        className={`${btnPrimary} mb-6 w-full`}
+        onClick={() => navigate(`/voice-screen?tab=simulator&candidate=${candidate.id}`)}
+      >
+        <Mic size={15} /> Start Voice Screen
+      </button>
+
       <Section icon={Sparkles} title="AI-parsed summary">
         <p className="rounded-xl border border-indigo-400/20 bg-gradient-to-br from-indigo-500/10 to-cyan-500/5 p-3.5 text-sm leading-relaxed">
           {candidate.parsed_summary || 'No AI summary yet. Candidates sourced by the Playwright worker get one from Groq.'}

@@ -10,6 +10,7 @@ import type { Candidate, ClientSubmission } from './lib/types';
 import Candidates from './pages/Candidates';
 import Pipeline from './pages/Pipeline';
 import Team from './pages/Team';
+import VoiceScreen from './pages/VoiceScreen';
 
 /**
  * Keeps the candidates and submissions Realtime channels open on every page, and announces
@@ -48,6 +49,7 @@ export default function App() {
                 <Route path="/" element={<Navigate to="/candidates" replace />} />
                 <Route path="/candidates" element={<Candidates />} />
                 <Route path="/pipeline" element={<Pipeline />} />
+                <Route path="/voice-screen" element={<VoiceScreen />} />
                 <Route path="/team" element={<Team />} />
                 <Route path="*" element={<Navigate to="/candidates" replace />} />
               </Routes>

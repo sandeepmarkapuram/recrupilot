@@ -114,3 +114,36 @@ begin
     end if;
   end loop;
 end $$;
+
+-- AI Voice Screening (migration 20261215180000_voice_screening.sql)
+create table if not exists screening_templates (
+  id uuid primary key default gen_random_uuid(),
+  job_order_id uuid references job_orders(id) on delete cascade,
+  title text not null,
+  questions jsonb not null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists screening_sessions (
+  id uuid primary key default gen_random_uuid(),
+  candidate_id uuid references candidates(id) on delete cascade,
+  job_order_id uuid references job_orders(id) on delete set null,
+  template_id uuid references screening_templates(id) on delete set null,
+  transcript_qa jsonb not null,
+  overall_score integer,
+  recommendation text,
+  ai_summary text,
+  created_at timestamptz not null default now()
+);
+
+alter table screening_templates enable row level security;
+alter table screening_sessions enable row level security;
+do $$
+declare t text;
+begin
+  foreach t in array array['screening_templates','screening_sessions']
+  loop
+    execute format('drop policy if exists "dev anon all" on %I', t);
+    execute format('create policy "dev anon all" on %I for all to anon, authenticated using (true) with check (true)', t);
+  end loop;
+end $$;

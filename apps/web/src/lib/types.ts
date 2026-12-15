@@ -88,3 +88,40 @@ export interface CommandResult {
   transcript?: string;
   raw?: unknown;
 }
+
+export interface ScreeningQuestion {
+  id: string;
+  question: string;
+  expected_answer: string;
+  weight: number;
+}
+
+export interface ScreeningTemplate {
+  id: string;
+  job_order_id: string | null;
+  title: string;
+  questions: ScreeningQuestion[];
+  created_at?: string;
+}
+
+export const RECOMMENDATIONS = ['Strong Proceed', 'Proceed', 'Borderline', 'Reject'] as const;
+export type Recommendation = (typeof RECOMMENDATIONS)[number];
+
+export interface GradedAnswer {
+  question: string;
+  expected_answer: string;
+  candidate_answer: string;
+  weight: number;
+  score: number;
+  matched_points: string[];
+  missing_points: string[];
+}
+
+export interface ScreeningResult {
+  answers: GradedAnswer[];
+  overall_score: number;
+  recommendation: Recommendation;
+  ai_summary: string;
+  stage_updated?: boolean;
+  save_error?: string;
+}
