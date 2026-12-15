@@ -337,7 +337,11 @@ async function groqNormalize(
       ],
     }),
   });
-  if (!res.ok) throw new Error(`Groq ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  if (!res.ok) {
+    const errBody = await res.text();
+    console.error(`Groq sourcer error ${res.status}:`, errBody);
+    throw new Error(`Groq ${res.status}: ${errBody.slice(0, 200)}`);
+  }
   const body = (await res.json()) as { choices: { message: { content: string } }[] };
   const parsed = JSON.parse(body.choices[0].message.content) as { candidates?: Partial<NormalizedCandidate>[] };
 

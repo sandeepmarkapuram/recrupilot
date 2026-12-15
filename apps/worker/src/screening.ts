@@ -41,7 +41,11 @@ export async function transcribeAudio(apiKey: string, file: { buffer: Buffer; mi
     headers: { Authorization: `Bearer ${apiKey}` },
     body: form,
   });
-  if (!res.ok) throw new ScreeningError(`Groq transcription failed (${res.status})`, 502);
+  if (!res.ok) {
+    const errBody = await res.text();
+    console.error(`Groq transcription error ${res.status}:`, errBody);
+    throw new ScreeningError(`Groq transcription failed (${res.status}): ${errBody.slice(0, 200)}`, 502);
+  }
   return ((await res.json()) as { text: string }).text.trim();
 }
 
@@ -75,7 +79,11 @@ export async function gradeScreening(apiKey: string, role: string, pairs: QaPair
       ],
     }),
   });
-  if (!res.ok) throw new ScreeningError(`Groq grading failed (${res.status})`, 502);
+  if (!res.ok) {
+    const errBody = await res.text();
+    console.error(`Groq grading error ${res.status}:`, errBody);
+    throw new ScreeningError(`Groq grading failed (${res.status}): ${errBody.slice(0, 200)}`, 502);
+  }
   const body = (await res.json()) as { choices: { message: { content: string } }[] };
   let raw: Record<string, unknown>;
   try {

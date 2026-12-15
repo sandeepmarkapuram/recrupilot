@@ -76,7 +76,11 @@ async function parseWithGroq(text: string): Promise<ParsedCommand> {
       ],
     }),
   });
-  if (!res.ok) throw new Error(`Groq chat ${res.status}`);
+  if (!res.ok) {
+    const errBody = await res.text();
+    console.error(`Groq chat error ${res.status}:`, errBody);
+    throw new Error(`Groq chat ${res.status}: ${errBody.slice(0, 200)}`);
+  }
   const body = (await res.json()) as { choices: { message: { content: string } }[] };
   return JSON.parse(body.choices[0].message.content) as ParsedCommand;
 }
@@ -206,7 +210,11 @@ app.post('/api/command/voice', upload.single('audio'), async (req: Request, res:
       headers: { Authorization: `Bearer ${GROQ_API_KEY}` },
       body: form,
     });
-    if (!tr.ok) throw new Error(`Groq transcription ${tr.status}`);
+    if (!tr.ok) {
+    const errBody = await tr.text();
+    console.error(`Groq transcription error ${tr.status}:`, errBody);
+    throw new Error(`Groq transcription ${tr.status}: ${errBody.slice(0, 200)}`);
+  }
     const { text } = (await tr.json()) as { text: string };
     res.json(await handleCommand(text.trim(), 'voice'));
   } catch (e) {

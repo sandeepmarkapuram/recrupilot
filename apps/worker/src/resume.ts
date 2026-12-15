@@ -45,7 +45,11 @@ async function groqJson(apiKey: string, system: string, user: string): Promise<R
       ],
     }),
   });
-  if (!res.ok) throw new ResumeError(`Groq request failed (${res.status})`, 502);
+  if (!res.ok) {
+    const errBody = await res.text();
+    console.error(`Groq resume error ${res.status}:`, errBody);
+    throw new ResumeError(`Groq request failed (${res.status}): ${errBody.slice(0, 200)}`, 502);
+  }
   const body = (await res.json()) as { choices: { message: { content: string } }[] };
   try {
     return JSON.parse(body.choices[0].message.content) as Record<string, unknown>;
