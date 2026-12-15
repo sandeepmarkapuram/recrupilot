@@ -1,10 +1,11 @@
 import { WORKER_URL } from './supabase';
+import { apiFetch } from './api';
 import { toast } from './toast';
 
 /** Fetches a candidate's resume from the worker and triggers a browser download. Returns true on success. */
 export async function downloadResume(id: string, name: string): Promise<boolean> {
   try {
-    const res = await fetch(`${WORKER_URL}/api/candidates/${id}/resume`);
+    const res = await apiFetch(`/api/candidates/${id}/resume`);
     if (!res.ok) {
       const body = (await res.json().catch(() => null)) as { error?: string } | null;
       throw new Error(body?.error ?? `Download failed (${res.status})`);

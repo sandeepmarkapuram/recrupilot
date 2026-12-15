@@ -1,0 +1,250 @@
+import { randomBytes, randomInt } from 'node:crypto';
+import type { Express, Request, Response } from 'express';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { requireAdmin, requireAuth } from './authMiddleware.js';
+
+const INVITE_ROLES = ['org_admin', 'team_lead', 'recruiter'];
+const ALNUM = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** 12 chars: `Rp#` + 9 random alphanumerics (always has upper, lower and digit-capable charset). */
+export function generateTempPassword(): string {
+  let tail = '';
+  for (let i = 0; i < 9; i++) tail += ALNUM[randomInt(ALNUM.length)];
+  return `Rp#${tail}`;
+}
+
+const slugify = (s: string) =>
+  s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'agency';
+
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** Sends the welcome email through Resend. Returns false (never throws) when it is unconfigured or fails. */
+async function sendWelcomeEmail(opts: { to: string; fullName: string; agency: string; tempPassword: string }): Promise<boolean> {
+  const key = process.env.RESEND_API_KEY?.trim();
+  if (!key || key.startsWith('YOUR_')) return false;
+  const loginUrl = (process.env.FRONTEND_URL ?? '').split(',')[0]?.trim() || 'http://localhost:5173';
+  const html = `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px;color:#0f172a">
+  <h2 style="margin:0 0 12px">Welcome to RecruPilot</h2>
+  <p>Hi ${escapeHtml(opts.fullName)}, you have been invited to join <b>${escapeHtml(opts.agency)}</b>.</p>
+  <table style="border-collapse:collapse;margin:16px 0">
+    <tr><td style="padding:4px 12px 4px 0;color:#64748b">Login</td><td><a href="${escapeHtml(loginUrl)}">${escapeHtml(loginUrl)}</a></td></tr>
+    <tr><td style="padding:4px 12px 4px 0;color:#64748b">Email</td><td>${escapeHtml(opts.to)}</td></tr>
+    <tr><td style="padding:4px 12px 4px 0;color:#64748b">Temporary password</td><td><code style="background:#f1f5f9;padding:2px 6px;border-radius:4px">${escapeHtml(opts.tempPassword)}</code></td></tr>
+  </table>
+  <p style="color:#64748b;font-size:13px">You will be asked to choose a new password the first time you sign in.</p></div>`;
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        from: process.env.RESEND_FROM_EMAIL || 'RecruPilot <onboarding@resend.dev>',
+        to: [opts.to],
+        subject: `You're invited to ${opts.agency} on RecruPilot`,
+        html,
+      }),
+    });
+    if (!res.ok) console.warn('[resend] send failed:', res.status, await res.text().catch(() => ''));
+    return res.ok;
+  } catch (e) {
+    console.warn('[resend] send failed:', e);
+    return false;
+  }
+}
+
+const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+
+export function registerAuthRoutes(app: Express, supabase: SupabaseClient | null) {
+  const auth = requireAuth(supabase);
+  const noDb = (res: Response) => res.status(503).json({ error: 'Auth needs Supabase credentials in apps/worker/.env.' });
+  const fail = (res: Response, e: unknown, status = 500) =>
+    res.status(status).json({ error: e instanceof Error ? e.message : 'Request failed' });
+
+  /** Public self-serve onboarding: new organization + its first Org Admin. */
+  app.post('/api/auth/register-workspace', async (req: Request, res: Response) => {
+    if (!supabase) return noDb(res);
+    const agencyName = str(req.body?.agencyName);
+    const fullName = str(req.body?.fullName);
+    const email = str(req.body?.email).toLowerCase();
+    const rawPassword = typeof req.body?.password === 'string' ? (req.body.password as string) : '';
+    if (!agencyName || !fullName || !EMAIL_RE.test(email)) {
+      res.status(400).json({ error: 'agencyName, fullName and a valid email are required.' });
+      return;
+    }
+    if (rawPassword.length < 8) {
+      res.status(400).json({ error: 'Password must be at least 8 characters.' });
+      return;
+    }
+    let orgId: string | null = null;
+    try {
+      const { data: org, error: orgErr } = await supabase
+        .from('organizations')
+        .insert({ name: agencyName, slug: `${slugify(agencyName)}-${randomBytes(3).toString('hex')}` })
+        .select('id')
+        .single();
+      if (orgErr) throw new Error(orgErr.message);
+      orgId = String(org.id);
+
+      const { data: created, error: userErr } = await supabase.auth.admin.createUser({ email, password: rawPassword, email_confirm: true });
+      if (userErr || !created.user) {
+        await supabase.from('organizations').delete().eq('id', orgId);
+        res.status(/already|registered|exists/i.test(userErr?.message ?? '') ? 409 : 400).json({ error: userErr?.message ?? 'Could not create user.' });
+        return;
+      }
+      const { count } = await supabase.from('team_members').select('id', { count: 'exact', head: true }).eq('is_super_admin', true);
+      const { error: memErr } = await supabase.from('team_members').insert({
+        id: created.user.id,
+        organization_id: orgId,
+        email,
+        full_name: fullName,
+        role: 'org_admin',
+        must_reset_password: false,
+        is_active: true,
+        is_super_admin: (count ?? 0) === 0,
+      });
+      if (memErr) {
+        await supabase.auth.admin.deleteUser(created.user.id);
+        await supabase.from('organizations').delete().eq('id', orgId);
+        throw new Error(memErr.message);
+      }
+      res.status(201).json({ organizationId: orgId, userId: created.user.id });
+    } catch (e) {
+      fail(res, e);
+    }
+  });
+
+  /** Sets a new password for the signed-in user and clears the forced-reset flag. */
+  app.post('/api/auth/complete-password-reset', auth, async (req: Request, res: Response) => {
+    const newPassword = typeof req.body?.newPassword === 'string' ? (req.body.newPassword as string) : '';
+    if (newPassword.length < 8) {
+      res.status(400).json({ error: 'Password must be at least 8 characters.' });
+      return;
+    }
+    try {
+      const { error } = await supabase!.auth.admin.updateUserById(req.auth!.userId, { password: newPassword });
+      if (error) throw new Error(error.message);
+      const { error: upErr } = await supabase!.from('team_members').update({ must_reset_password: false }).eq('id', req.auth!.userId);
+      if (upErr) throw new Error(upErr.message);
+      res.json({ ok: true });
+    } catch (e) {
+      fail(res, e);
+    }
+  });
+
+  const orgName = async (id: string) => {
+    const { data } = await supabase!.from('organizations').select('name').eq('id', id).maybeSingle();
+    return String(data?.name ?? 'your agency');
+  };
+
+  app.post('/api/team/invite', auth, requireAdmin, async (req: Request, res: Response) => {
+    const fullName = str(req.body?.fullName);
+    const email = str(req.body?.email).toLowerCase();
+    const role = str(req.body?.role) || 'recruiter';
+    if (!fullName || !EMAIL_RE.test(email)) {
+      res.status(400).json({ error: 'fullName and a valid email are required.' });
+      return;
+    }
+    if (!INVITE_ROLES.includes(role)) {
+      res.status(400).json({ error: `role must be one of ${INVITE_ROLES.join(', ')}.` });
+      return;
+    }
+    try {
+      const tempPassword = generateTempPassword();
+      const { data: created, error: userErr } = await supabase!.auth.admin.createUser({ email, password: tempPassword, email_confirm: true });
+      if (userErr || !created.user) {
+        res.status(/already|registered|exists/i.test(userErr?.message ?? '') ? 409 : 400).json({ error: userErr?.message ?? 'Could not create user.' });
+        return;
+      }
+      const { data: member, error: memErr } = await supabase!
+        .from('team_members')
+        .insert({ id: created.user.id, organization_id: req.auth!.organizationId, email, full_name: fullName, role, must_reset_password: true, is_active: true })
+        .select()
+        .single();
+      if (memErr) {
+        await supabase!.auth.admin.deleteUser(created.user.id);
+        throw new Error(memErr.message);
+      }
+      const emailSent = await sendWelcomeEmail({ to: email, fullName, agency: await orgName(req.auth!.organizationId), tempPassword });
+      res.status(201).json({ member, tempPassword, emailSent });
+    } catch (e) {
+      fail(res, e);
+    }
+  });
+
+  /** Loads a member of the caller's own organization, or sends 404. */
+  const ownMember = async (req: Request, res: Response) => {
+    const id = String(req.params.id);
+    const { data, error } = await supabase!.from('team_members').select('*').eq('id', id).eq('organization_id', req.auth!.organizationId).maybeSingle();
+    if (error) {
+      fail(res, error);
+      return null;
+    }
+    if (!data) {
+      res.status(404).json({ error: 'Team member not found.' });
+      return null;
+    }
+    return data as Record<string, unknown>;
+  };
+
+  app.patch('/api/team/:id', auth, requireAdmin, async (req: Request, res: Response) => {
+    const patch: Record<string, unknown> = {};
+    if (req.body?.role !== undefined) {
+      const role = str(req.body.role);
+      if (!INVITE_ROLES.includes(role)) {
+        res.status(400).json({ error: `role must be one of ${INVITE_ROLES.join(', ')}.` });
+        return;
+      }
+      patch.role = role;
+    }
+    if (req.body?.is_active !== undefined) {
+      if (typeof req.body.is_active !== 'boolean') {
+        res.status(400).json({ error: 'is_active must be a boolean.' });
+        return;
+      }
+      patch.is_active = req.body.is_active;
+    }
+    if (!Object.keys(patch).length) {
+      res.status(400).json({ error: 'Nothing to update: send "role" and/or "is_active".' });
+      return;
+    }
+    if (String(req.params.id) === req.auth!.userId && (patch.is_active === false || (patch.role !== undefined && patch.role !== 'org_admin'))) {
+      res.status(400).json({ error: "You can't deactivate or demote your own account." });
+      return;
+    }
+    try {
+      if (!(await ownMember(req, res))) return;
+      const { data, error } = await supabase!
+        .from('team_members')
+        .update(patch)
+        .eq('id', String(req.params.id))
+        .eq('organization_id', req.auth!.organizationId)
+        .select()
+        .single();
+      if (error) throw new Error(error.message);
+      res.json({ member: data });
+    } catch (e) {
+      fail(res, e);
+    }
+  });
+
+  app.post('/api/team/:id/reset-temp-password', auth, requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const m = await ownMember(req, res);
+      if (!m) return;
+      const tempPassword = generateTempPassword();
+      const { error } = await supabase!.auth.admin.updateUserById(String(m.id), { password: tempPassword });
+      if (error) throw new Error(error.message);
+      const { error: upErr } = await supabase!.from('team_members').update({ must_reset_password: true }).eq('id', String(m.id));
+      if (upErr) throw new Error(upErr.message);
+      const emailSent = await sendWelcomeEmail({
+        to: String(m.email),
+        fullName: String(m.full_name),
+        agency: await orgName(req.auth!.organizationId),
+        tempPassword,
+      });
+      res.json({ tempPassword, emailSent });
+    } catch (e) {
+      fail(res, e);
+    }
+  });
+}

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { FileText, Loader2, UploadCloud } from 'lucide-react';
 import { demoJobOrders } from '../lib/demo';
 import { WORKER_URL } from '../lib/supabase';
+import { apiFetch } from '../lib/api';
 import { toast } from '../lib/toast';
 import { useTable } from '../lib/useTable';
 import type { JobOrder } from '../lib/types';
@@ -40,7 +41,7 @@ export function ResumeUploadModal({ onClose, onUploaded }: { onClose: () => void
       const form = new FormData();
       form.append('resume', file);
       if (jobOrderId) form.append('jobOrderId', jobOrderId);
-      const res = await fetch(`${WORKER_URL}/api/candidates/upload-resume`, { method: 'POST', body: form });
+      const res = await apiFetch('/api/candidates/upload-resume', { method: 'POST', body: form });
       const body = (await res.json().catch(() => ({}))) as Partial<UploadResult> & { error?: string };
       if (!res.ok) throw new Error(body.error ?? `Upload failed (${res.status})`);
       const done = body as UploadResult;

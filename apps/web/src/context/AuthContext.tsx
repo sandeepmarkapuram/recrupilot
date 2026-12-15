@@ -1,0 +1,175 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import type { Session } from '@supabase/supabase-js';
+import { supabase } from '../lib/supabase';
+import { apiFetch, apiJson } from '../lib/api';
+import { setTenantOrgId } from '../lib/tenant';
+import { resetStores } from '../lib/useTable';
+
+export type MemberRole = 'super_admin' | 'admin' | 'org_admin' | 'team_lead' | 'recruiter';
+
+export interface Profile {
+  id: string;
+  organization_id: string;
+  email: string;
+  full_name: string;
+  role: MemberRole;
+  is_active: boolean;
+  is_super_admin: boolean;
+  must_reset_password: boolean;
+}
+
+export const ROLE_LABEL: Record<MemberRole, string> = {
+  super_admin: 'Super Admin',
+  admin: 'Admin',
+  org_admin: 'Org Admin',
+  team_lead: 'Team Lead',
+  recruiter: 'Recruiter',
+};
+
+interface AuthState {
+  /** True when Supabase isn't configured: the app runs on demo data with no login. */
+  isDemo: boolean;
+  loading: boolean;
+  session: Session | null;
+  profile: Profile | null;
+  organizationName: string;
+  isAdmin: boolean;
+  /** Set when the signed-in user has no usable team profile (or is deactivated). */
+  accessError: string | null;
+  signIn: (email: string, password: string) => Promise<void>;
+  registerWorkspace: (input: { agencyName: string; fullName: string; email: string; password: string }) => Promise<void>;
+  completePasswordReset: (newPassword: string) => Promise<void>;
+  signOut: () => Promise<void>;
+}
+
+const DEMO_PROFILE: Profile = {
+  id: 'demo',
+  organization_id: 'demo',
+  email: 'demo@recrupilot.local',
+  full_name: 'Demo User',
+  role: 'org_admin',
+  is_active: true,
+  is_super_admin: false,
+  must_reset_password: false,
+};
+
+const AuthContext = createContext<AuthState | null>(null);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [session, setSession] = useState<Session | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(supabase ? null : DEMO_PROFILE);
+  const [organizationName, setOrganizationName] = useState(supabase ? '' : 'Demo Agency');
+  const [loading, setLoading] = useState(supabase !== null);
+  const [accessError, setAccessError] = useState<string | null>(null);
+
+  const loadProfile = useCallback(async (userId: string) => {
+    if (!supabase) return;
+    const { data, error } = await supabase.from('team_members').select('*').eq('id', userId).maybeSingle();
+    if (error || !data) {
+      setProfile(null);
+      setTenantOrgId(null);
+      setAccessError(error?.message ?? 'No team profile exists for this account. Ask your admin to invite you.');
+      return;
+    }
+    const p = data as Profile;
+    if (!p.is_active) {
+      setProfile(null);
+      setTenantOrgId(null);
+      setAccessError('This account has been deactivated. Contact your agency admin.');
+      await supabase.auth.signOut();
+      return;
+    }
+    const { data: org } = await supabase.from('organizations').select('name').eq('id', p.organization_id).maybeSingle();
+    setTenantOrgId(p.organization_id);
+    setOrganizationName(String(org?.name ?? ''));
+    setAccessError(null);
+    setProfile(p);
+  }, []);
+
+  useEffect(() => {
+    if (!supabase) return;
+    let cancelled = false;
+    const { data: sub } = supabase.auth.onAuthStateChange((event, next) => {
+      setSession(next);
+      if (event === 'SIGNED_OUT' || !next) {
+        resetStores();
+        setTenantOrgId(null);
+        setProfile(null);
+        setOrganizationName('');
+        setLoading(false);
+        return;
+      }
+      if (event === 'TOKEN_REFRESHED') return;
+      // Defer: supabase-js forbids awaiting other supabase calls inside this callback.
+      setTimeout(() => {
+        void loadProfile(next.user.id).finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+      }, 0);
+    });
+    return () => {
+      cancelled = true;
+      sub.subscription.unsubscribe();
+    };
+  }, [loadProfile]);
+
+  const signIn = useCallback(async (email: string, password: string) => {
+    if (!supabase) return;
+    setAccessError(null);
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    if (error) throw new Error(error.message);
+  }, []);
+
+  const registerWorkspace = useCallback(
+    async (input: { agencyName: string; fullName: string; email: string; password: string }) => {
+      await apiJson('/api/auth/register-workspace', 'POST', input);
+      await signIn(input.email, input.password);
+    },
+    [signIn],
+  );
+
+  const completePasswordReset = useCallback(
+    async (newPassword: string) => {
+      await apiJson('/api/auth/complete-password-reset', 'POST', { newPassword });
+      // The worker changed the password server-side; re-read the session and profile.
+      if (supabase) {
+        await supabase.auth.refreshSession();
+        const { data } = await supabase.auth.getUser();
+        if (data.user) await loadProfile(data.user.id);
+      }
+    },
+    [loadProfile],
+  );
+
+  const signOut = useCallback(async () => {
+    if (!supabase) return;
+    await supabase.auth.signOut();
+  }, []);
+
+  const value = useMemo<AuthState>(
+    () => ({
+      isDemo: supabase === null,
+      loading,
+      session,
+      profile,
+      organizationName,
+      isAdmin: profile ? ['org_admin', 'admin', 'super_admin'].includes(profile.role) || profile.is_super_admin : false,
+      accessError,
+      signIn,
+      registerWorkspace,
+      completePasswordReset,
+      signOut,
+    }),
+    [loading, session, profile, organizationName, accessError, signIn, registerWorkspace, completePasswordReset, signOut],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthState {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used inside <AuthProvider>');
+  return ctx;
+}
+
+export { apiFetch };

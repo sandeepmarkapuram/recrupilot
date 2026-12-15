@@ -92,12 +92,15 @@ export async function gradeScreening(role: string, pairs: QaPair[]): Promise<Scr
 /** Stores the session and advances the candidate's submission(s) to "AI Voice Screen". */
 export async function saveSession(
   supabase: SupabaseClient,
-  ids: { candidateId: string; jobOrderId: string | null; templateId: string | null },
+  ids: { organizationId: string; candidateId: string; jobOrderId: string | null; templateId: string | null },
   result: ScreeningResult,
 ) {
+  const { data: owned } = await supabase.from('candidates').select('id').eq('id', ids.candidateId).eq('organization_id', ids.organizationId).maybeSingle();
+  if (!owned) throw new ScreeningError('Candidate not found.', 404);
   const { data, error } = await supabase
     .from('screening_sessions')
     .insert({
+      organization_id: ids.organizationId,
       candidate_id: ids.candidateId,
       job_order_id: ids.jobOrderId,
       template_id: ids.templateId,
@@ -111,7 +114,7 @@ export async function saveSession(
   if (error) throw new ScreeningError(`Saving session failed: ${error.message}`, 500);
 
   // Prefer the submission for this job order; otherwise any submission the candidate has.
-  let q = supabase.from('client_submissions').update({ stage: 'AI Voice Screen' }).eq('candidate_id', ids.candidateId);
+  let q = supabase.from('client_submissions').update({ stage: 'AI Voice Screen' }).eq('candidate_id', ids.candidateId).eq('organization_id', ids.organizationId);
   if (ids.jobOrderId) q = q.eq('job_order_id', ids.jobOrderId);
   let { data: moved, error: moveErr } = await q.select('id');
   if (!moveErr && !moved?.length && ids.jobOrderId) {
@@ -119,6 +122,7 @@ export async function saveSession(
       .from('client_submissions')
       .update({ stage: 'AI Voice Screen' })
       .eq('candidate_id', ids.candidateId)
+      .eq('organization_id', ids.organizationId)
       .select('id'));
   }
   if (moveErr) console.warn('client_submissions stage update failed:', moveErr.message);

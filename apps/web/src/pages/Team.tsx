@@ -4,6 +4,7 @@ import { demoEod, demoTasks } from '../lib/demo';
 import { useTable } from '../lib/useTable';
 import { toast } from '../lib/toast';
 import type { EodReview, RecruiterTask } from '../lib/types';
+import { TeamMembers } from '../components/TeamMembers';
 import { Badge, btnPrimary, DemoBanner, inputCls, PageHeader } from '../components/ui';
 
 type Role = 'Team Lead' | 'Recruiter';
@@ -244,6 +245,7 @@ function RecruiterView({ tasks, eod }: { tasks: ReturnType<typeof useTable<Recru
 
 export default function Team() {
   const [role, setRole] = useState<Role>('Team Lead');
+  const [tab, setTab] = useState<'tasks' | 'members'>('tasks');
   const tasks = useTable<RecruiterTask>('recruiter_tasks', demoTasks);
   const eod = useTable<EodReview>('eod_reviews', demoEod, { column: 'submitted_at' });
 
@@ -253,6 +255,7 @@ export default function Team() {
         title="TL Tasks & EOD Reviews"
         subtitle="Team Leads set daily targets and review EODs; recruiters track progress and submit summaries."
         actions={
+          tab === 'tasks' && (
           <div role="tablist" aria-label="View as" className="glass flex p-1">
             {(['Team Lead', 'Recruiter'] as Role[]).map((r) => (
               <button
@@ -266,10 +269,30 @@ export default function Team() {
               </button>
             ))}
           </div>
+          )
         }
       />
-      <DemoBanner isDemo={tasks.isDemo} error={tasks.error ?? eod.error} />
-      {role === 'Team Lead' ? <TeamLeadView tasks={tasks} eod={eod} /> : <RecruiterView tasks={tasks} eod={eod} />}
+      <div role="tablist" aria-label="Team section" className="mb-4 flex gap-1 border-b border-line">
+        {([['tasks', 'Tasks & EOD'], ['members', 'Members']] as const).map(([id, label]) => (
+          <button
+            key={id}
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={`-mb-px border-b-2 px-3 py-2 text-sm transition ${tab === id ? 'border-indigo-400 font-medium text-fg' : 'border-transparent text-muted hover:text-fg'}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab === 'members' ? (
+        <TeamMembers />
+      ) : (
+        <>
+          <DemoBanner isDemo={tasks.isDemo} error={tasks.error ?? eod.error} />
+          {role === 'Team Lead' ? <TeamLeadView tasks={tasks} eod={eod} /> : <RecruiterView tasks={tasks} eod={eod} />}
+        </>
+      )}
     </section>
   );
 }

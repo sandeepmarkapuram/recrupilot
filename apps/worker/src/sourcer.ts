@@ -66,6 +66,8 @@ export interface SourcingResult {
 
 export interface SourcingOptions {
   supabase: SupabaseClient | null;
+  /** Tenant that owns the candidates this run saves. */
+  organizationId?: string;
   groqApiKey?: string;
   /** Max results kept per source before enrichment. Defaults to max(count, 5), capped at 20. */
   perSourceLimit?: number;
@@ -443,6 +445,7 @@ export async function runPlaywrightSourcing(
   let save_error: string | undefined;
   if (opts.supabase && candidates.length) {
     const rows = candidates.map((c) => ({
+      organization_id: opts.organizationId,
       full_name: c.full_name,
       title: c.current_title,
       portal: c.source_portal,
@@ -454,7 +457,7 @@ export async function runPlaywrightSourcing(
     }));
     const { data, error } = await opts.supabase
       .from('candidates')
-      .upsert(rows, { onConflict: 'profile_url' })
+      .upsert(rows, { onConflict: 'organization_id,profile_url' })
       .select('id');
     if (error) save_error = error.message;
     else saved = data?.length ?? 0;

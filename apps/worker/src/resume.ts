@@ -120,8 +120,9 @@ export async function scoreMatch(
 const resumeKey = (c: ParsedResume, text: string) =>
   `resume:${c.email ?? createHash('sha1').update(text).digest('hex').slice(0, 16)}`;
 
-export async function saveResumeCandidate(supabase: SupabaseClient, c: ParsedResume, text: string, match: MatchAnalysis | null, resumeUrl: string | null = null) {
+export async function saveResumeCandidate(supabase: SupabaseClient, organizationId: string, c: ParsedResume, text: string, match: MatchAnalysis | null, resumeUrl: string | null = null) {
   const row: Record<string, unknown> = {
+    organization_id: organizationId,
     full_name: c.full_name,
     title: c.current_title,
     portal: 'Resume Upload',
@@ -138,7 +139,7 @@ export async function saveResumeCandidate(supabase: SupabaseClient, c: ParsedRes
       ? { match_score: match.match_score, match_reasoning: match.match_reasoning, match_job_order_id: match.job_order_id }
       : { match_score: null, match_reasoning: null, match_job_order_id: null }),
   };
-  const { data, error } = await supabase.from('candidates').upsert(row, { onConflict: 'profile_url' }).select().single();
+  const { data, error } = await supabase.from('candidates').upsert(row, { onConflict: 'organization_id,profile_url' }).select().single();
   if (error) throw new ResumeError(`Saving candidate failed: ${error.message}`, 500);
   return data as Record<string, unknown>;
 }

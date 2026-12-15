@@ -6,6 +6,8 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { extractPdfText, parseResume, ResumeError, saveResumeCandidate, scoreMatch, type MatchAnalysis } from './resume.js';
 import { gradeScreening, saveSession, ScreeningError, transcribeAudio, type QaPair } from './screening.js';
 import { groqChatCompletion, groqTranscribeAudio } from './groq.js';
+import { requireAuth } from './authMiddleware.js';
+import { registerAuthRoutes } from './teamRoutes.js';
 import { runPlaywrightSourcing, type SourcingRequest } from './sourcer.js';
 
 /** Treats empty values and `YOUR_…` placeholders as unset. */
@@ -91,9 +93,9 @@ function toSourcingRequest(params: Record<string, unknown>): SourcingRequest {
 /** One sourcing run at a time: each run drives a real browser against public sites. */
 let sourcingRun: Promise<unknown> | null = null;
 
-function startSourcing(request: SourcingRequest): boolean {
+function startSourcing(request: SourcingRequest, organizationId: string): boolean {
   if (sourcingRun) return false;
-  sourcingRun = runPlaywrightSourcing(request, { supabase, groqApiKey: GROQ_API_KEY })
+  sourcingRun = runPlaywrightSourcing(request, { supabase, groqApiKey: GROQ_API_KEY, organizationId })
     .then((r) =>
       console.log(
         `[sourcer] ${r.request.role}: raw=${r.raw_count} kept=${r.candidates.length} saved=${r.saved} enrichment=${r.enrichment}`,
@@ -108,7 +110,7 @@ function startSourcing(request: SourcingRequest): boolean {
   return true;
 }
 
-async function handleCommand(text: string, channel: 'text' | 'voice') {
+async function handleCommand(text: string, channel: 'text' | 'voice', organizationId: string) {
   let parsed: ParsedCommand;
   let engine = 'local';
   if (GROQ_API_KEY) {
@@ -123,14 +125,14 @@ async function handleCommand(text: string, channel: 'text' | 'voice') {
     parsed = parseLocally(text);
   }
   if (parsed.action === 'source_candidates') {
-    parsed.response = startSourcing(toSourcingRequest(parsed.params))
+    parsed.response = startSourcing(toSourcingRequest(parsed.params), organizationId)
       ? `${parsed.response} Searching GitHub, LinkedIn and Stack Overflow now; results will land in the talent pool.`
       : 'A sourcing run is already in progress. Try again when it finishes.';
   }
   if (supabase) {
     const { error } = await supabase
       .from('command_logs')
-      .insert({ channel, input: text, action: parsed.action, response: parsed.response });
+      .insert({ organization_id: organizationId, channel, input: text, action: parsed.action, response: parsed.response });
     if (error) console.warn('command_logs insert failed:', error.message);
   }
   return { ...parsed, transcript: text, engine };
@@ -164,14 +166,17 @@ async function ensureResumeBucket(sb: SupabaseClient) {
 }
 
 /** Uploads the original PDF and returns its storage path. */
-async function storeResumePdf(sb: SupabaseClient, fileName: string, buffer: Buffer): Promise<string> {
+async function storeResumePdf(sb: SupabaseClient, organizationId: string, fileName: string, buffer: Buffer): Promise<string> {
   await ensureResumeBucket(sb);
   const safe = (fileName || 'resume.pdf').replace(/[^A-Za-z0-9._-]+/g, '_').slice(-120) || 'resume.pdf';
-  const path = `${Date.now()}-${safe}`;
+  const path = `${organizationId}/${Date.now()}-${safe}`;
   const { error } = await sb.storage.from(RESUME_BUCKET).upload(path, buffer, { contentType: 'application/pdf', upsert: false });
   if (error) throw new ResumeError(`Storing resume PDF failed: ${error.message}`, 500);
   return path;
 }
+
+const auth = requireAuth(supabase);
+registerAuthRoutes(app, supabase);
 
 app.get('/health', (_req: Request, res: Response) => {
   res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() });
@@ -182,7 +187,7 @@ app.get('/', (_req: Request, res: Response) => {
 });
 
 /** Runs a sourcing job and waits for the full result (GitHub + X-ray, enrichment, upsert). */
-app.post('/api/source', async (req: Request, res: Response) => {
+app.post('/api/source', auth, async (req: Request, res: Response) => {
   if (sourcingRun) {
     res.status(409).json({ error: 'A sourcing run is already in progress.' });
     return;
@@ -192,7 +197,7 @@ app.post('/api/source', async (req: Request, res: Response) => {
     res.status(400).json({ error: 'Body needs "role" and/or "skills" (plus optional "location", "count").' });
     return;
   }
-  const run = runPlaywrightSourcing(toSourcingRequest(body), { supabase, groqApiKey: GROQ_API_KEY });
+  const run = runPlaywrightSourcing(toSourcingRequest(body), { supabase, groqApiKey: GROQ_API_KEY, organizationId: req.auth!.organizationId });
   sourcingRun = run;
   try {
     res.json(await run);
@@ -203,20 +208,20 @@ app.post('/api/source', async (req: Request, res: Response) => {
   }
 });
 
-app.post('/api/command/text', async (req: Request, res: Response) => {
+app.post('/api/command/text', auth, async (req: Request, res: Response) => {
   const text = String(req.body?.text ?? req.body?.command ?? '').trim();
   if (!text) {
     res.status(400).json({ error: 'Body must include "text".' });
     return;
   }
   try {
-    res.json(await handleCommand(text, 'text'));
+    res.json(await handleCommand(text, 'text', req.auth!.organizationId));
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : 'Command failed' });
   }
 });
 
-app.post('/api/command/voice', upload.single('audio'), async (req: Request, res: Response) => {
+app.post('/api/command/voice', auth, upload.single('audio'), async (req: Request, res: Response) => {
   if (!req.file) {
     res.status(400).json({ error: 'Multipart field "audio" is required.' });
     return;
@@ -227,14 +232,14 @@ app.post('/api/command/voice', upload.single('audio'), async (req: Request, res:
   }
   try {
     const text = await groqTranscribeAudio(req.file);
-    res.json(await handleCommand(text, 'voice'));
+    res.json(await handleCommand(text, 'voice', req.auth!.organizationId));
   } catch (e) {
     res.status(502).json({ error: e instanceof Error ? e.message : 'Voice command failed' });
   }
 });
 
 /** Parses an uploaded resume PDF with Groq, optionally scores it against a job order, and upserts the candidate. */
-app.post('/api/candidates/upload-resume', upload.single('resume'), async (req: Request, res: Response) => {
+app.post('/api/candidates/upload-resume', auth, upload.single('resume'), async (req: Request, res: Response) => {
   if (!req.file) {
     res.status(400).json({ error: 'Multipart field "resume" (PDF) is required.' });
     return;
@@ -251,13 +256,13 @@ app.post('/api/candidates/upload-resume', upload.single('resume'), async (req: R
 
     let match: MatchAnalysis | null = null;
     if (jobOrderId) {
-      const { data: job, error } = await supabase.from('job_orders').select('id, title, location').eq('id', jobOrderId).maybeSingle();
+      const { data: job, error } = await supabase.from('job_orders').select('id, title, location').eq('id', jobOrderId).eq('organization_id', req.auth!.organizationId).maybeSingle();
       if (error) throw new ResumeError(`Job order lookup failed: ${error.message}`, 500);
       if (!job) throw new ResumeError('Job order not found.', 404);
       match = await scoreMatch(parsed, job);
     }
-    const resumeUrl = await storeResumePdf(supabase, req.file.originalname, req.file.buffer);
-    const candidate = await saveResumeCandidate(supabase, parsed, text, match, resumeUrl);
+    const resumeUrl = await storeResumePdf(supabase, req.auth!.organizationId, req.file.originalname, req.file.buffer);
+    const candidate = await saveResumeCandidate(supabase, req.auth!.organizationId, parsed, text, match, resumeUrl);
     res.json({ candidate, match });
   } catch (e) {
     const status = e instanceof ResumeError ? e.status : 500;
@@ -266,7 +271,7 @@ app.post('/api/candidates/upload-resume', upload.single('resume'), async (req: R
 });
 
 /** Downloads a candidate's original resume PDF, or a .txt of the parsed text for older records. */
-app.get('/api/candidates/:id/resume', async (req: Request, res: Response) => {
+app.get('/api/candidates/:id/resume', auth, async (req: Request, res: Response) => {
   if (!supabase) {
     res.status(503).json({ error: 'Resume download needs Supabase credentials in apps/worker/.env.' });
     return;
@@ -276,6 +281,7 @@ app.get('/api/candidates/:id/resume', async (req: Request, res: Response) => {
       .from('candidates')
       .select('full_name, resume_url, resume_text')
       .eq('id', req.params.id)
+      .eq('organization_id', req.auth!.organizationId)
       .maybeSingle();
     if (error) throw new Error(error.message);
     if (!c) {
@@ -306,7 +312,7 @@ app.get('/api/candidates/:id/resume', async (req: Request, res: Response) => {
 });
 
 /** Transcribes one recorded interview answer with Groq Whisper. */
-app.post('/api/screening/transcribe', upload.single('audio'), async (req: Request, res: Response) => {
+app.post('/api/screening/transcribe', auth, upload.single('audio'), async (req: Request, res: Response) => {
   if (!req.file) {
     res.status(400).json({ error: 'Multipart field "audio" is required.' });
     return;
@@ -323,7 +329,7 @@ app.post('/api/screening/transcribe', upload.single('audio'), async (req: Reques
 });
 
 /** Grades a finished screening against the recruiter's expected answers and stores the session. */
-app.post('/api/screening/evaluate', async (req: Request, res: Response) => {
+app.post('/api/screening/evaluate', auth, async (req: Request, res: Response) => {
   const { candidateId, jobOrderId, templateId, qaPairs } = (req.body ?? {}) as Record<string, unknown>;
   if (typeof candidateId !== 'string' || !candidateId || !Array.isArray(qaPairs) || qaPairs.length === 0) {
     res.status(400).json({ error: 'Body needs "candidateId" and a non-empty "qaPairs" array.' });
@@ -343,7 +349,7 @@ app.post('/api/screening/evaluate', async (req: Request, res: Response) => {
     let role = 'the role';
     const jobId = typeof jobOrderId === 'string' && jobOrderId ? jobOrderId : null;
     if (supabase && jobId) {
-      const { data } = await supabase.from('job_orders').select('title').eq('id', jobId).maybeSingle();
+      const { data } = await supabase.from('job_orders').select('title').eq('id', jobId).eq('organization_id', req.auth!.organizationId).maybeSingle();
       if (data?.title) role = String(data.title);
     }
     const result = await gradeScreening(role, pairs);
@@ -351,7 +357,7 @@ app.post('/api/screening/evaluate', async (req: Request, res: Response) => {
     let saveError: string | undefined;
     if (supabase) {
       try {
-        saved = await saveSession(supabase, { candidateId, jobOrderId: jobId, templateId: typeof templateId === 'string' && templateId ? templateId : null }, result);
+        saved = await saveSession(supabase, { organizationId: req.auth!.organizationId, candidateId, jobOrderId: jobId, templateId: typeof templateId === 'string' && templateId ? templateId : null }, result);
       } catch (e) {
         saveError = e instanceof Error ? e.message : 'Saving failed';
       }

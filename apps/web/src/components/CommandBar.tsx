@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { AudioLines, Bot, Cpu, History, Keyboard, Loader2, Mic, RotateCcw, Send, Sparkles, Square, Volume2, WifiOff } from 'lucide-react';
 import { WORKER_URL, supabase } from '../lib/supabase';
+import { apiFetch } from '../lib/api';
 import { demoCommandLogs } from '../lib/demo';
 import { actionLabel, timeAgo } from '../lib/format';
 import { pushLocal, useTable } from '../lib/useTable';
@@ -227,7 +228,7 @@ export function CommandBar() {
     setChannel(path);
     setError(null);
     try {
-      const res = await fetch(`${WORKER_URL}/api/command/${path}`, { method: 'POST', ...init });
+      const res = await apiFetch(`/api/command/${path}`, { method: 'POST', ...init });
       const type = res.headers.get('content-type') ?? '';
       const body: unknown = type.includes('json') ? await res.json() : await res.text();
       if (!res.ok) {

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
-import { ClipboardCheck, Columns3, Mic, Moon, Plane, Sun, Users } from 'lucide-react';
+import { ClipboardCheck, Columns3, LogOut, Mic, Moon, Plane, Sun, Users } from 'lucide-react';
+import { ROLE_LABEL, useAuth } from '../context/AuthContext';
+import { Avatar, Badge } from './ui';
 import { useRealtimeStatus } from '../lib/useTable';
 
 const links = [
@@ -19,6 +21,7 @@ const liveStyles = {
 
 export function Sidebar() {
   const status = useRealtimeStatus();
+  const { profile, organizationName, signOut, isDemo } = useAuth();
   const live = liveStyles[status];
   const [theme, setTheme] = useState<'dark' | 'light'>(() => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'));
 
@@ -78,6 +81,29 @@ export function Sidebar() {
         {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
         <span className="hidden md:block">{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
       </button>
+
+      {profile && (
+        <div className="mt-2 border-t border-line pt-3">
+          <div className="flex items-center justify-center gap-2.5 px-1 md:justify-start" title={`${profile.full_name} · ${organizationName}`}>
+            <Avatar name={profile.full_name} size={32} />
+            <div className="hidden min-w-0 md:block">
+              <p className="truncate text-[11px] text-muted" data-testid="org-name">{organizationName}</p>
+              <p className="truncate text-sm font-medium">{profile.full_name}</p>
+              <Badge tone="indigo" className="mt-1">{ROLE_LABEL[profile.role] ?? profile.role}</Badge>
+            </div>
+          </div>
+          {!isDemo && (
+            <button
+              onClick={() => void signOut()}
+              aria-label="Sign out"
+              className="mt-2 flex w-full items-center justify-center gap-3 rounded-lg px-3 py-2 text-sm text-muted transition hover:bg-white/5 hover:text-fg md:justify-start"
+            >
+              <LogOut size={18} />
+              <span className="hidden md:block">Sign out</span>
+            </button>
+          )}
+        </div>
+      )}
     </aside>
   );
 }

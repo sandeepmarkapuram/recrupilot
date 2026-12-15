@@ -5,6 +5,7 @@ import { Avatar, Badge, btnGhost, btnPrimary, DemoBanner, inputCls, PageHeader, 
 import { demoCandidates, demoJobOrders } from '../lib/demo';
 import { defaultQuestions, DEFAULT_TEMPLATE_TITLE } from '../lib/screeningDefaults';
 import { WORKER_URL } from '../lib/supabase';
+import { apiFetch } from '../lib/api';
 import { toast } from '../lib/toast';
 import { useTable } from '../lib/useTable';
 import type { Candidate, JobOrder, Recommendation, ScreeningQuestion, ScreeningResult, ScreeningTemplate } from '../lib/types';
@@ -301,7 +302,7 @@ function Simulator({ jobs, templates }: { jobs: JobOrder[]; templates: Screening
     try {
       const form = new FormData();
       form.append('audio', blob, 'answer.webm');
-      const res = await fetch(`${WORKER_URL}/api/screening/transcribe`, { method: 'POST', body: form });
+      const res = await apiFetch('/api/screening/transcribe', { method: 'POST', body: form });
       const body = (await res.json().catch(() => ({}))) as { transcript?: string; error?: string };
       if (!res.ok) throw new Error(body.error ?? `Worker returned ${res.status}`);
       setDraft((d) => [d.trim(), body.transcript ?? ''].filter(Boolean).join(' '));
@@ -325,7 +326,7 @@ function Simulator({ jobs, templates }: { jobs: JobOrder[]; templates: Screening
     setGrading(true);
     try {
       const job = template.job_order_id;
-      const res = await fetch(`${WORKER_URL}/api/screening/evaluate`, {
+      const res = await apiFetch('/api/screening/evaluate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -390,7 +391,7 @@ function Simulator({ jobs, templates }: { jobs: JobOrder[]; templates: Screening
     setError(null);
     setGrading(true);
     try {
-      const res = await fetch(`${WORKER_URL}/api/screening/evaluate`, {
+      const res = await apiFetch('/api/screening/evaluate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

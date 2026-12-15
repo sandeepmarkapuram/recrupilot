@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { supabase } from './supabase';
+import { getTenantOrgId } from './tenant';
 
 type Row = { id: string };
 type Order = { column: string; ascending?: boolean };
@@ -112,6 +113,13 @@ function getStore<T extends Row>(table: string, seed: T[], order?: Order): Table
   return s as unknown as TableStore<T>;
 }
 
+/** Drops every cached table and Realtime channel: call on sign-out so the next user never sees another tenant's rows. */
+export function resetStores() {
+  stores.clear();
+  void supabase?.removeAllChannels();
+  realtime.reset();
+}
+
 /** Aggregate Realtime connection status across tables, for the "Live" indicator. */
 export const realtime = (() => {
   const statuses = new Map<string, string>();
@@ -133,6 +141,11 @@ export const realtime = (() => {
       return () => {
         listeners.delete(fn);
       };
+    },
+    reset() {
+      statuses.clear();
+      value = supabase ? 'connecting' : 'off';
+      listeners.forEach((l) => l());
     },
     get: () => value,
   };
@@ -170,7 +183,9 @@ export function useTable<T extends Row>(table: string, seed: T[], order: Order =
         store.upsertLocal(created);
         return created;
       }
-      const { data, error: err } = await supabase.from(table).insert(row as Record<string, unknown>).select().single();
+      const orgId = getTenantOrgId();
+      const payload = orgId ? { ...row, organization_id: orgId } : row;
+      const { data, error: err } = await supabase.from(table).insert(payload as Record<string, unknown>).select().single();
       if (err) {
         store.set({ error: err.message });
         return null;
