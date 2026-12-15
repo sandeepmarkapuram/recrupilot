@@ -3,6 +3,7 @@ import cors from 'cors';
 import express, { type Request, type Response } from 'express';
 import multer from 'multer';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { extractPdfText, parseResume, ResumeError, saveResumeCandidate, scoreMatch, type MatchAnalysis } from './resume.js';
 import { runPlaywrightSourcing, type SourcingRequest } from './sourcer.js';
 
 /** Treats empty values and `YOUR_…` placeholders as unset. */
@@ -209,6 +210,37 @@ app.post('/api/command/voice', upload.single('audio'), async (req: Request, res:
     res.json(await handleCommand(text.trim(), 'voice'));
   } catch (e) {
     res.status(502).json({ error: e instanceof Error ? e.message : 'Voice command failed' });
+  }
+});
+
+/** Parses an uploaded resume PDF with Groq, optionally scores it against a job order, and upserts the candidate. */
+app.post('/api/candidates/upload-resume', upload.single('resume'), async (req: Request, res: Response) => {
+  if (!req.file) {
+    res.status(400).json({ error: 'Multipart field "resume" (PDF) is required.' });
+    return;
+  }
+  if (!GROQ_API_KEY || !supabase) {
+    res.status(503).json({ error: 'Resume parsing needs GROQ_API_KEY and Supabase credentials in apps/worker/.env.' });
+    return;
+  }
+  try {
+    const jobOrderId = typeof req.body?.jobOrderId === 'string' ? req.body.jobOrderId.trim() : '';
+    const text = await extractPdfText(req.file.buffer);
+    if (text.length < 30) throw new ResumeError('No readable text found in this PDF (scanned image resumes are not supported).', 422);
+    const parsed = await parseResume(GROQ_API_KEY, text);
+
+    let match: MatchAnalysis | null = null;
+    if (jobOrderId) {
+      const { data: job, error } = await supabase.from('job_orders').select('id, title, location').eq('id', jobOrderId).maybeSingle();
+      if (error) throw new ResumeError(`Job order lookup failed: ${error.message}`, 500);
+      if (!job) throw new ResumeError('Job order not found.', 404);
+      match = await scoreMatch(GROQ_API_KEY, parsed, job);
+    }
+    const candidate = await saveResumeCandidate(supabase, parsed, text, match);
+    res.json({ candidate, match });
+  } catch (e) {
+    const status = e instanceof ResumeError ? e.status : 500;
+    res.status(status).json({ error: e instanceof Error ? e.message : 'Resume upload failed' });
   }
 });
 

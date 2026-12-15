@@ -1,11 +1,12 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Briefcase, ExternalLink, LayoutGrid, MapPin, Rows3, Search, Sparkles, Users } from 'lucide-react';
+import { Briefcase, ExternalLink, LayoutGrid, MapPin, Rows3, Search, Sparkles, UploadCloud, Users } from 'lucide-react';
 import { demoCandidates, demoSubmissions } from '../lib/demo';
 import { timeAgo } from '../lib/format';
 import { useTable, useTableChanges, type RealtimeEvent } from '../lib/useTable';
 import type { Candidate, ClientSubmission } from '../lib/types';
 import { CandidateDrawer } from '../components/CandidateDrawer';
-import { Avatar, Badge, DemoBanner, inputCls, PageHeader, portalTone, Skeleton } from '../components/ui';
+import { ResumeUploadModal } from '../components/ResumeUploadModal';
+import { Avatar, Badge, btnPrimary, DemoBanner, inputCls, MatchBadge, PageHeader, portalTone, Skeleton } from '../components/ui';
 
 type View = 'cards' | 'table';
 
@@ -34,6 +35,7 @@ export default function Candidates() {
   const [portal, setPortal] = useState('All');
   const [view, setView] = useState<View>('cards');
   const [openId, setOpenId] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [fresh, setFresh] = useState<Set<string>>(new Set());
 
   // Highlight candidates that arrive over Realtime (e.g. from the Playwright sourcer) for a few seconds.
@@ -89,6 +91,11 @@ export default function Candidates() {
       <PageHeader
         title="Talent Pool & Multi-Site Sourcing"
         subtitle={`${filtered.length} of ${candidates.rows.length} candidates · click any candidate for the full profile`}
+        actions={
+          <button className={btnPrimary} onClick={() => setUploading(true)}>
+            <UploadCloud size={15} /> Upload Resume (PDF)
+          </button>
+        }
       />
       <DemoBanner isDemo={candidates.isDemo} error={candidates.error} />
 
@@ -228,6 +235,7 @@ export default function Candidates() {
               <div className="mt-auto flex items-center justify-between gap-2 pt-4 text-xs text-muted">
                 <div className="flex min-w-0 items-center gap-2">
                   <ExperienceBadge years={c.experience_years} />
+                  {c.match_score != null && <MatchBadge score={c.match_score} />}
                   {c.location && (
                     <span className="inline-flex min-w-0 items-center gap-1 truncate">
                       <MapPin size={12} /> {c.location}
@@ -236,7 +244,7 @@ export default function Candidates() {
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   {fresh.has(c.id) ? <Badge tone="emerald">New</Badge> : c.created_at && <span>{timeAgo(c.created_at)}</span>}
-                  {c.profile_url && (
+                  {c.profile_url?.startsWith('http') && (
                     <a
                       href={c.profile_url}
                       target="_blank"
@@ -256,6 +264,15 @@ export default function Candidates() {
         </div>
       )}
 
+      {uploading && (
+        <ResumeUploadModal
+          onClose={() => setUploading(false)}
+          onUploaded={(id) => {
+            setUploading(false);
+            setOpenId(id);
+          }}
+        />
+      )}
       {open && <CandidateDrawer candidate={open} onClose={() => setOpenId(null)} />}
     </section>
   );

@@ -43,6 +43,11 @@ export interface Candidate {
   profile_url: string | null;
   location?: string | null;
   parsed_summary?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  match_score?: number | null;
+  match_reasoning?: string | null;
+  match_job_order_id?: string | null;
   created_at?: string;
 }
 

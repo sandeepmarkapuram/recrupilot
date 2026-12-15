@@ -29,6 +29,11 @@ create table if not exists candidates (
   profile_url text unique,
   location text,
   parsed_summary text,
+  email text,
+  phone text,
+  match_score smallint check (match_score between 0 and 100),
+  match_reasoning text,
+  match_job_order_id uuid references job_orders(id) on delete set null,
   created_at timestamptz not null default now()
 );
 

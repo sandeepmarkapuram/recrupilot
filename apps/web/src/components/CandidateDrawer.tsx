@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
-import { Briefcase, Building2, ExternalLink, History, MapPin, Sparkles, UserPlus } from 'lucide-react';
+import { Briefcase, Building2, ExternalLink, History, MapPin, Sparkles, Target, UserPlus } from 'lucide-react';
 import { demoClients, demoJobOrders, demoSubmissions } from '../lib/demo';
 import { timeAgo } from '../lib/format';
 import { toast } from '../lib/toast';
 import { useTable } from '../lib/useTable';
 import type { Candidate, Client, ClientSubmission, JobOrder } from '../lib/types';
-import { Avatar, Badge, btnPrimary, Drawer, inputCls, portalTone, stageTone } from './ui';
+import { Avatar, Badge, btnPrimary, Drawer, inputCls, MatchBadge, portalTone, stageTone } from './ui';
 
 function Section({ icon: Icon, title, children }: { icon: typeof Sparkles; title: string; children: React.ReactNode }) {
   return (
@@ -93,6 +93,26 @@ export function CandidateDrawer({ candidate, onClose }: { candidate: Candidate; 
         </p>
       </Section>
 
+      {candidate.match_score != null && (
+        <Section icon={Target} title="AI job match">
+          <div className="glass grid gap-2 p-3.5" data-testid="match-panel">
+            <div className="flex items-center justify-between gap-2">
+              <p className="min-w-0 truncate text-xs text-muted">
+                {jobTitle(candidate.match_job_order_id) ?? 'Selected job order'}
+              </p>
+              <MatchBadge score={candidate.match_score} />
+            </div>
+            {candidate.match_reasoning && <p className="whitespace-pre-line text-sm leading-relaxed">{candidate.match_reasoning}</p>}
+          </div>
+        </Section>
+      )}
+
+      {(candidate.email || candidate.phone) && (
+        <p className="-mt-2 mb-6 text-xs text-muted">
+          {[candidate.email, candidate.phone].filter(Boolean).join(' · ')}
+        </p>
+      )}
+
       <Section icon={Briefcase} title="Skills">
         {candidate.skills?.length ? (
           <div className="flex flex-wrap gap-1.5">
@@ -105,7 +125,7 @@ export function CandidateDrawer({ candidate, onClose }: { candidate: Candidate; 
         ) : (
           <p className="text-sm text-muted">No skills captured.</p>
         )}
-        {candidate.profile_url && (
+        {candidate.profile_url?.startsWith('http') && (
           <a
             href={candidate.profile_url}
             target="_blank"

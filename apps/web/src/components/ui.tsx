@@ -34,7 +34,7 @@ export const stageTone: Record<Stage, Tone> = {
   Hired: 'emerald',
 };
 
-const portalTones: Record<string, Tone> = { LinkedIn: 'indigo', GitHub: 'violet', 'Stack Overflow': 'amber', Naukri: 'cyan', Indeed: 'emerald' };
+const portalTones: Record<string, Tone> = { LinkedIn: 'indigo', GitHub: 'violet', 'Stack Overflow': 'amber', Naukri: 'cyan', Indeed: 'emerald', 'Resume Upload': 'rose' };
 export const portalTone = (p: string): Tone => portalTones[p] ?? 'slate';
 
 const avatarGradients = [
@@ -217,5 +217,15 @@ export function DemoBanner({ isDemo, error }: { isDemo: boolean; error: string |
         ? 'Demo mode: Supabase env vars are not set, so changes live in memory only.'
         : `Supabase error: ${error}`}
     </div>
+  );
+}
+
+/** AI job-match score badge: emerald >= 80, amber 60-79, rose below 60. */
+export function MatchBadge({ score }: { score: number }) {
+  const tone: Tone = score >= 80 ? 'emerald' : score >= 60 ? 'amber' : 'rose';
+  return (
+    <Badge tone={tone} className="tabular-nums">
+      <span data-testid="match-score">{score}%</span> match
+    </Badge>
   );
 }
