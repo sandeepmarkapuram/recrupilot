@@ -1,0 +1,63 @@
+export const STAGES = [
+  'Sourced',
+  'AI Voice Screen',
+  'Submitted to Client',
+  'Client Interview',
+  'Offer',
+  'Hired',
+] as const;
+
+export type Stage = (typeof STAGES)[number];
+
+export interface Client {
+  id: string;
+  name: string;
+  industry?: string | null;
+}
+
+export interface Candidate {
+  id: string;
+  full_name: string;
+  title: string;
+  portal: string;
+  skills: string[];
+  experience_years: number | null;
+  profile_url: string | null;
+  location?: string | null;
+  parsed_summary?: string | null;
+  created_at?: string;
+}
+
+export interface ClientSubmission {
+  id: string;
+  candidate_id: string;
+  client_id: string;
+  stage: Stage;
+  notes: string | null;
+  created_at?: string;
+}
+
+export interface RecruiterTask {
+  id: string;
+  recruiter_name: string;
+  title: string;
+  target_count: number;
+  progress_count: number;
+  due_date: string;
+  created_at?: string;
+}
+
+export interface EodReview {
+  id: string;
+  recruiter_name: string;
+  summary: string;
+  submitted_at: string;
+  rating: number | null;
+  tl_feedback: string | null;
+}
+
+export interface CommandResult {
+  action?: string;
+  message?: string;
+  raw?: unknown;
+}

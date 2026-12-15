@@ -1,0 +1,7 @@
+# RecruPilot Project Standards
+- Project Name: RecruPilot (Crelate-style Recruitment CRM + AI Voice/Text Copilot + TL/EOD Task Management).
+- Frontend Stack: React + TypeScript + Tailwind CSS + shadcn/ui in `apps/web`.
+- Worker & Automation Stack: Node.js + Express + Playwright + TypeScript (`strict: true`) in `apps/worker` and `tests`.
+- Database: Supabase PostgreSQL (`clients`, `job_orders`, `candidates`, `client_submissions`, `recruiter_tasks`, `eod_reviews`, `command_logs`).
+- UI Aesthetic: Modern, sleek SaaS recruitment command center with dark/light theme support, glassmorphic cards, crisp status badges, drag-and-drop Kanban pipeline, and a persistent AI Voice & Text Command bar.
+- Playwright Rules: Always use TypeScript, component-based Page Object Models, and role-based locators (`getByRole`, `getByLabel`, `getByTestId`).

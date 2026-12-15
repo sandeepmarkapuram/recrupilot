@@ -1,0 +1,98 @@
+-- RecruPilot schema for Supabase PostgreSQL.
+-- Run in the Supabase SQL editor. Column names match apps/web/src/lib/types.ts.
+
+create extension if not exists "pgcrypto";
+
+create table if not exists clients (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  industry text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists job_orders (
+  id uuid primary key default gen_random_uuid(),
+  client_id uuid not null references clients(id) on delete cascade,
+  title text not null,
+  location text,
+  status text not null default 'Open',
+  created_at timestamptz not null default now()
+);
+
+create table if not exists candidates (
+  id uuid primary key default gen_random_uuid(),
+  full_name text not null,
+  title text not null,
+  portal text not null,
+  skills text[] not null default '{}',
+  experience_years numeric,
+  profile_url text unique,
+  location text,
+  parsed_summary text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists client_submissions (
+  id uuid primary key default gen_random_uuid(),
+  candidate_id uuid not null references candidates(id) on delete cascade,
+  client_id uuid not null references clients(id) on delete cascade,
+  job_order_id uuid references job_orders(id) on delete set null,
+  stage text not null default 'Sourced'
+    check (stage in ('Sourced', 'AI Voice Screen', 'Submitted to Client', 'Client Interview', 'Offer', 'Hired')),
+  notes text,
+  created_at timestamptz not null default now(),
+  unique (candidate_id, client_id)
+);
+
+create table if not exists recruiter_tasks (
+  id uuid primary key default gen_random_uuid(),
+  recruiter_name text not null,
+  title text not null,
+  target_count integer not null default 1 check (target_count > 0),
+  progress_count integer not null default 0 check (progress_count >= 0),
+  due_date date not null default current_date,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists eod_reviews (
+  id uuid primary key default gen_random_uuid(),
+  recruiter_name text not null,
+  summary text not null,
+  submitted_at timestamptz not null default now(),
+  rating smallint check (rating between 1 and 5),
+  tl_feedback text
+);
+
+create table if not exists command_logs (
+  id uuid primary key default gen_random_uuid(),
+  channel text not null check (channel in ('text', 'voice')),
+  input text,
+  action text,
+  response text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists client_submissions_stage_idx on client_submissions (stage);
+create index if not exists recruiter_tasks_recruiter_idx on recruiter_tasks (lower(recruiter_name));
+create index if not exists eod_reviews_recruiter_idx on eod_reviews (lower(recruiter_name));
+
+-- Row Level Security.
+-- DEV ONLY: these policies let the browser anon key read and write everything,
+-- because the web app has no login yet. Replace with per-user policies before production.
+alter table clients enable row level security;
+alter table job_orders enable row level security;
+alter table candidates enable row level security;
+alter table client_submissions enable row level security;
+alter table recruiter_tasks enable row level security;
+alter table eod_reviews enable row level security;
+alter table command_logs enable row level security;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['clients','job_orders','candidates','client_submissions','recruiter_tasks','eod_reviews','command_logs']
+  loop
+    execute format('drop policy if exists "dev anon all" on %I', t);
+    execute format('create policy "dev anon all" on %I for all to anon using (true) with check (true)', t);
+  end loop;
+end $$;

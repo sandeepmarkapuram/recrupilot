@@ -4,10 +4,16 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev": "concurrently -k -n worker,web -c green,cyan \"npm --prefix apps/worker run dev\" \"npm --prefix apps/web run dev\"",
+    "build": "npm --prefix apps/web run build",
+    "typecheck": "npm --prefix apps/worker run typecheck && npm --prefix apps/web run typecheck"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "type": "commonjs"
+  "type": "commonjs",
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  },
+  "private": true
 }

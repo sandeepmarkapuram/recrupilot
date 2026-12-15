@@ -1,0 +1,104 @@
+@import 'tailwindcss';
+
+/* Dark-first theme tokens; light theme overrides via [data-theme='light'] */
+:root,
+:root[data-theme='dark'] {
+  --bg: #0b0f19;
+  --surface: rgb(255 255 255 / 0.035);
+  --surface-strong: rgb(255 255 255 / 0.06);
+  --line: rgb(255 255 255 / 0.09);
+  --fg: #e6e9f2;
+  --muted: #8b93a7;
+  --glow-a: rgb(99 102 241 / 0.16);
+  --glow-b: rgb(16 185 129 / 0.08);
+  color-scheme: dark;
+}
+
+:root[data-theme='light'] {
+  --bg: #f4f6fb;
+  --surface: rgb(255 255 255 / 0.75);
+  --surface-strong: rgb(255 255 255 / 0.95);
+  --line: rgb(15 23 42 / 0.1);
+  --fg: #0f172a;
+  --muted: #5b6478;
+  --glow-a: rgb(99 102 241 / 0.12);
+  --glow-b: rgb(16 185 129 / 0.07);
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-strong: var(--surface-strong);
+  --color-line: var(--line);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(900px 500px at 10% -10%, var(--glow-a), transparent 60%),
+    radial-gradient(700px 400px at 100% 0%, var(--glow-b), transparent 60%);
+  background-attachment: fixed;
+  color: var(--fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.glass {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-radius: 0.875rem;
+}
+
+/* Light theme: the dark-first utilities (white overlays, *-300 text) lack contrast on pale surfaces. */
+:root[data-theme='light'] .bg-white\/5,
+:root[data-theme='light'] .hover\:bg-white\/5:hover {
+  background-color: rgb(15 23 42 / 0.05);
+}
+:root[data-theme='light'] .hover\:bg-white\/10:hover {
+  background-color: rgb(15 23 42 / 0.08);
+}
+:root[data-theme='light'] .bg-white\/10 {
+  background-color: rgb(15 23 42 / 0.1);
+}
+:root[data-theme='light'] .text-indigo-300 {
+  color: #4338ca;
+}
+:root[data-theme='light'] .text-emerald-300 {
+  color: #047857;
+}
+:root[data-theme='light'] .text-amber-300 {
+  color: #b45309;
+}
+:root[data-theme='light'] .text-rose-300 {
+  color: #be123c;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 8px;
+}
+
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgb(244 63 94 / 0.55); }
+  100% { box-shadow: 0 0 0 12px rgb(244 63 94 / 0); }
+}
+.recording {
+  animation: pulse-ring 1.2s infinite;
+}

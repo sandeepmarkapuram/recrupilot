@@ -1,0 +1,217 @@
+import 'dotenv/config';
+import cors from 'cors';
+import express, { type Request, type Response } from 'express';
+import multer from 'multer';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { runPlaywrightSourcing, type SourcingRequest } from './sourcer.js';
+
+/** Treats empty values and `YOUR_…` placeholders as unset. */
+const env = (key: string): string | undefined => {
+  const v = process.env[key]?.trim();
+  return v && !v.startsWith('YOUR_') ? v : undefined;
+};
+
+const PORT = Number(process.env.PORT ?? 8001);
+const GROQ_API_KEY = env('GROQ_API_KEY');
+const SUPABASE_URL = env('SUPABASE_URL');
+const SUPABASE_KEY = env('SUPABASE_SERVICE_ROLE_KEY');
+
+const supabase: SupabaseClient | null =
+  SUPABASE_URL && SUPABASE_KEY && URL.canParse(SUPABASE_URL) ? createClient(SUPABASE_URL, SUPABASE_KEY) : null;
+
+const STAGES = ['Sourced', 'AI Voice Screen', 'Submitted to Client', 'Client Interview', 'Offer', 'Hired'] as const;
+
+interface ParsedCommand {
+  action: 'source_candidates' | 'assign_client' | 'move_stage' | 'unknown';
+  params: Record<string, string | number>;
+  response: string;
+}
+
+/** Regex parser used when no Groq key is configured, and as a fallback if Groq fails. */
+function parseLocally(text: string): ParsedCommand {
+  const t = text.trim();
+  let m = /source\s+(\d+)\s+(.+?)(?:\s+with\s+(.+?))?(?:\s+in\s+(.+))?$/i.exec(t);
+  if (m) {
+    const [, count, role, skills, location] = m;
+    const params: Record<string, string | number> = { count: Number(count), role: role.trim() };
+    if (skills) params.skills = skills.trim();
+    if (location) params.location = location.trim();
+    return {
+      action: 'source_candidates',
+      params,
+      response: `Sourcing ${count} ${role.trim()}${skills ? ` with ${skills.trim()}` : ''}${location ? ` in ${location.trim()}` : ''}.`,
+    };
+  }
+  m = /assign\s+(.+?)\s+to\s+(.+)$/i.exec(t);
+  if (m) {
+    return { action: 'assign_client', params: { candidate: m[1], client: m[2] }, response: `Assigning ${m[1]} to ${m[2]}.` };
+  }
+  m = /move\s+(.+?)\s+to\s+(.+)$/i.exec(t);
+  if (m) {
+    const stage = STAGES.find((s) => s.toLowerCase() === m![2].trim().toLowerCase());
+    if (stage) return { action: 'move_stage', params: { candidate: m[1], stage }, response: `Moving ${m[1]} to ${stage}.` };
+  }
+  return { action: 'unknown', params: {}, response: `I couldn't map "${t}" to an action yet.` };
+}
+
+async function parseWithGroq(text: string): Promise<ParsedCommand> {
+  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${GROQ_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: 'llama-3.3-70b-versatile',
+      temperature: 0,
+      response_format: { type: 'json_object' },
+      messages: [
+        {
+          role: 'system',
+          content:
+            'You parse recruiter commands for a recruitment CRM. Reply with JSON only: ' +
+            '{"action": "source_candidates" | "assign_client" | "move_stage" | "unknown", "params": object, "response": string}. ' +
+            `Valid stages: ${STAGES.join(', ')}. "response" is one short spoken confirmation sentence.`,
+        },
+        { role: 'user', content: text },
+      ],
+    }),
+  });
+  if (!res.ok) throw new Error(`Groq chat ${res.status}`);
+  const body = (await res.json()) as { choices: { message: { content: string } }[] };
+  return JSON.parse(body.choices[0].message.content) as ParsedCommand;
+}
+
+/** Coerces regex- or Groq-parsed params into a SourcingRequest. */
+function toSourcingRequest(params: Record<string, unknown>): SourcingRequest {
+  const skills = params.skills;
+  return {
+    role: String(params.role ?? params.title ?? 'Software Engineer'),
+    skills: Array.isArray(skills)
+      ? skills.map(String)
+      : typeof skills === 'string'
+        ? skills.split(/,|\band\b|&/i).map((s) => s.trim()).filter(Boolean)
+        : [],
+    location: typeof params.location === 'string' ? params.location : undefined,
+    count: Number(params.count ?? 5) || 5,
+  };
+}
+
+/** One sourcing run at a time: each run drives a real browser against public sites. */
+let sourcingRun: Promise<unknown> | null = null;
+
+function startSourcing(request: SourcingRequest): boolean {
+  if (sourcingRun) return false;
+  sourcingRun = runPlaywrightSourcing(request, { supabase, groqApiKey: GROQ_API_KEY })
+    .then((r) =>
+      console.log(
+        `[sourcer] ${r.request.role}: raw=${r.raw_count} kept=${r.candidates.length} saved=${r.saved} enrichment=${r.enrichment}`,
+        JSON.stringify(r.sources),
+        r.save_error ? `save_error=${r.save_error}` : '',
+      ),
+    )
+    .catch((e) => console.error('[sourcer] run failed:', e))
+    .finally(() => {
+      sourcingRun = null;
+    });
+  return true;
+}
+
+async function handleCommand(text: string, channel: 'text' | 'voice') {
+  let parsed: ParsedCommand;
+  let engine = 'local';
+  if (GROQ_API_KEY) {
+    try {
+      parsed = await parseWithGroq(text);
+      engine = 'groq';
+    } catch (e) {
+      console.warn('Groq parse failed, using local parser:', e);
+      parsed = parseLocally(text);
+    }
+  } else {
+    parsed = parseLocally(text);
+  }
+  if (parsed.action === 'source_candidates') {
+    parsed.response = startSourcing(toSourcingRequest(parsed.params))
+      ? `${parsed.response} Searching GitHub, LinkedIn and Stack Overflow now; results will land in the talent pool.`
+      : 'A sourcing run is already in progress. Try again when it finishes.';
+  }
+  if (supabase) {
+    const { error } = await supabase
+      .from('command_logs')
+      .insert({ channel, input: text, action: parsed.action, response: parsed.response });
+    if (error) console.warn('command_logs insert failed:', error.message);
+  }
+  return { ...parsed, transcript: text, engine };
+}
+
+const app = express();
+app.use(cors());
+app.use(express.json({ limit: '1mb' }));
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
+
+app.get(['/', '/health'], (_req: Request, res: Response) => {
+  res.json({ ok: true, service: 'recrupilot-worker', groq: Boolean(GROQ_API_KEY), supabase: Boolean(supabase) });
+});
+
+/** Runs a sourcing job and waits for the full result (GitHub + X-ray, enrichment, upsert). */
+app.post('/api/source', async (req: Request, res: Response) => {
+  if (sourcingRun) {
+    res.status(409).json({ error: 'A sourcing run is already in progress.' });
+    return;
+  }
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  if (!body.role && !body.skills) {
+    res.status(400).json({ error: 'Body needs "role" and/or "skills" (plus optional "location", "count").' });
+    return;
+  }
+  const run = runPlaywrightSourcing(toSourcingRequest(body), { supabase, groqApiKey: GROQ_API_KEY });
+  sourcingRun = run;
+  try {
+    res.json(await run);
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : 'Sourcing failed' });
+  } finally {
+    sourcingRun = null;
+  }
+});
+
+app.post('/api/command/text', async (req: Request, res: Response) => {
+  const text = String(req.body?.text ?? req.body?.command ?? '').trim();
+  if (!text) {
+    res.status(400).json({ error: 'Body must include "text".' });
+    return;
+  }
+  try {
+    res.json(await handleCommand(text, 'text'));
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : 'Command failed' });
+  }
+});
+
+app.post('/api/command/voice', upload.single('audio'), async (req: Request, res: Response) => {
+  if (!req.file) {
+    res.status(400).json({ error: 'Multipart field "audio" is required.' });
+    return;
+  }
+  if (!GROQ_API_KEY) {
+    res.status(503).json({ error: 'Voice commands need GROQ_API_KEY in apps/worker/.env.' });
+    return;
+  }
+  try {
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(req.file.buffer)], { type: req.file.mimetype }), req.file.originalname || 'command.webm');
+    form.append('model', 'whisper-large-v3-turbo');
+    const tr = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${GROQ_API_KEY}` },
+      body: form,
+    });
+    if (!tr.ok) throw new Error(`Groq transcription ${tr.status}`);
+    const { text } = (await tr.json()) as { text: string };
+    res.json(await handleCommand(text.trim(), 'voice'));
+  } catch (e) {
+    res.status(502).json({ error: e instanceof Error ? e.message : 'Voice command failed' });
+  }
+});
+
+app.listen(PORT, () => {
+  console.log(`RecruPilot worker on http://localhost:${PORT} (groq: ${Boolean(GROQ_API_KEY)}, supabase: ${Boolean(supabase)})`);
+});

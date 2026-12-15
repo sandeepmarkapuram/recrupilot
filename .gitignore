@@ -1,0 +1,12 @@
+# Dependencies
+node_modules/
+
+# Secrets: never commit real env files
+.env
+.env.*
+!.env.example
+
+# Build output
+dist/
+*.tsbuildinfo
+.DS_Store
