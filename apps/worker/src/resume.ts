@@ -120,7 +120,7 @@ export async function scoreMatch(
 const resumeKey = (c: ParsedResume, text: string) =>
   `resume:${c.email ?? createHash('sha1').update(text).digest('hex').slice(0, 16)}`;
 
-export async function saveResumeCandidate(supabase: SupabaseClient, c: ParsedResume, text: string, match: MatchAnalysis | null) {
+export async function saveResumeCandidate(supabase: SupabaseClient, c: ParsedResume, text: string, match: MatchAnalysis | null, resumeUrl: string | null = null) {
   const row: Record<string, unknown> = {
     full_name: c.full_name,
     title: c.current_title,
@@ -132,6 +132,8 @@ export async function saveResumeCandidate(supabase: SupabaseClient, c: ParsedRes
     email: c.email,
     phone: c.phone,
     profile_url: resumeKey(c, text),
+    resume_text: text,
+    ...(resumeUrl ? { resume_url: resumeUrl } : {}),
     ...(match
       ? { match_score: match.match_score, match_reasoning: match.match_reasoning, match_job_order_id: match.job_order_id }
       : { match_score: null, match_reasoning: null, match_job_order_id: null }),

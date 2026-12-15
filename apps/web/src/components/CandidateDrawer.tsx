@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Briefcase, Building2, ExternalLink, History, MapPin, Mic, Sparkles, Target, UserPlus } from 'lucide-react';
+import { Briefcase, Building2, Download, ExternalLink, History, Loader2, MapPin, Mic, Sparkles, Target, UserPlus } from 'lucide-react';
 import { demoClients, demoJobOrders, demoSubmissions } from '../lib/demo';
 import { timeAgo } from '../lib/format';
 import { toast } from '../lib/toast';
+import { downloadResume } from '../lib/resume';
 import { useTable } from '../lib/useTable';
 import type { Candidate, Client, ClientSubmission, JobOrder } from '../lib/types';
 import { Avatar, Badge, btnPrimary, Drawer, inputCls, MatchBadge, portalTone, stageTone } from './ui';
@@ -28,6 +29,7 @@ export function CandidateDrawer({ candidate, onClose }: { candidate: Candidate; 
   const [clientId, setClientId] = useState('');
   const [jobOrderId, setJobOrderId] = useState('');
   const [saving, setSaving] = useState(false);
+  const [downloading, setDownloading] = useState(false);
 
   const clientName = (id: string) => clients.rows.find((c) => c.id === id)?.name ?? 'Unknown client';
   const jobTitle = (id: string | null | undefined) => (id ? jobOrders.rows.find((j) => j.id === id)?.title : undefined);
@@ -89,12 +91,25 @@ export function CandidateDrawer({ candidate, onClose }: { candidate: Candidate; 
         </div>
       }
     >
-      <button
-        className={`${btnPrimary} mb-6 w-full`}
-        onClick={() => navigate(`/voice-screen?tab=simulator&candidate=${candidate.id}`)}
-      >
-        <Mic size={15} /> Start Voice Screen
-      </button>
+      <div className="mb-6 flex gap-2">
+        <button
+          className={`${btnPrimary} min-w-0 flex-1`}
+          onClick={() => navigate(`/voice-screen?tab=simulator&candidate=${candidate.id}`)}
+        >
+          <Mic size={15} /> Start Voice Screen
+        </button>
+        <button
+          className={`${inputCls} flex w-auto shrink-0 items-center gap-1.5 hover:bg-white/10`}
+          disabled={downloading}
+          data-testid="download-resume"
+          onClick={() => {
+            setDownloading(true);
+            void downloadResume(candidate.id, candidate.full_name).finally(() => setDownloading(false));
+          }}
+        >
+          {downloading ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} Download Resume
+        </button>
+      </div>
 
       <Section icon={Sparkles} title="AI-parsed summary">
         <p className="rounded-xl border border-indigo-400/20 bg-gradient-to-br from-indigo-500/10 to-cyan-500/5 p-3.5 text-sm leading-relaxed">

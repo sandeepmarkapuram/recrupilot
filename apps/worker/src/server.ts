@@ -149,6 +149,30 @@ app.use(cors({ origin: (origin, cb) => cb(null, !origin || ALLOWED_ORIGINS.inclu
 app.use(express.json({ limit: '1mb' }));
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
 
+const RESUME_BUCKET = 'resumes';
+let bucketReady = false;
+
+/** Creates the private `resumes` bucket on first use. */
+async function ensureResumeBucket(sb: SupabaseClient) {
+  if (bucketReady) return;
+  const { data } = await sb.storage.getBucket(RESUME_BUCKET);
+  if (!data) {
+    const { error } = await sb.storage.createBucket(RESUME_BUCKET, { public: false });
+    if (error && !/already exists/i.test(error.message)) throw new ResumeError(`Creating resumes bucket failed: ${error.message}`, 500);
+  }
+  bucketReady = true;
+}
+
+/** Uploads the original PDF and returns its storage path. */
+async function storeResumePdf(sb: SupabaseClient, fileName: string, buffer: Buffer): Promise<string> {
+  await ensureResumeBucket(sb);
+  const safe = (fileName || 'resume.pdf').replace(/[^A-Za-z0-9._-]+/g, '_').slice(-120) || 'resume.pdf';
+  const path = `${Date.now()}-${safe}`;
+  const { error } = await sb.storage.from(RESUME_BUCKET).upload(path, buffer, { contentType: 'application/pdf', upsert: false });
+  if (error) throw new ResumeError(`Storing resume PDF failed: ${error.message}`, 500);
+  return path;
+}
+
 app.get('/health', (_req: Request, res: Response) => {
   res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() });
 });
@@ -232,11 +256,52 @@ app.post('/api/candidates/upload-resume', upload.single('resume'), async (req: R
       if (!job) throw new ResumeError('Job order not found.', 404);
       match = await scoreMatch(parsed, job);
     }
-    const candidate = await saveResumeCandidate(supabase, parsed, text, match);
+    const resumeUrl = await storeResumePdf(supabase, req.file.originalname, req.file.buffer);
+    const candidate = await saveResumeCandidate(supabase, parsed, text, match, resumeUrl);
     res.json({ candidate, match });
   } catch (e) {
     const status = e instanceof ResumeError ? e.status : 500;
     res.status(status).json({ error: e instanceof Error ? e.message : 'Resume upload failed' });
+  }
+});
+
+/** Downloads a candidate's original resume PDF, or a .txt of the parsed text for older records. */
+app.get('/api/candidates/:id/resume', async (req: Request, res: Response) => {
+  if (!supabase) {
+    res.status(503).json({ error: 'Resume download needs Supabase credentials in apps/worker/.env.' });
+    return;
+  }
+  try {
+    const { data: c, error } = await supabase
+      .from('candidates')
+      .select('full_name, resume_url, resume_text')
+      .eq('id', req.params.id)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!c) {
+      res.status(404).json({ error: 'Candidate not found.' });
+      return;
+    }
+    const base = String(c.full_name ?? 'resume').replace(/[^A-Za-z0-9._-]+/g, '_') || 'resume';
+    if (c.resume_url) {
+      const { data: blob, error: dlErr } = await supabase.storage.from(RESUME_BUCKET).download(String(c.resume_url));
+      if (!dlErr && blob) {
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename="${base}_resume.pdf"`);
+        res.send(Buffer.from(await blob.arrayBuffer()));
+        return;
+      }
+      if (!c.resume_text) throw new Error(dlErr?.message ?? 'Stored resume file is missing.');
+    }
+    if (c.resume_text) {
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${base}_resume.txt"`);
+      res.send(String(c.resume_text));
+      return;
+    }
+    res.status(404).json({ error: 'No resume on file for this candidate.' });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : 'Resume download failed' });
   }
 });
 

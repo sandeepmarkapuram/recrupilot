@@ -1,7 +1,8 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Briefcase, ExternalLink, LayoutGrid, MapPin, Rows3, Search, Sparkles, UploadCloud, Users } from 'lucide-react';
+import { Briefcase, Download, ExternalLink, Loader2, LayoutGrid, MapPin, Rows3, Search, Sparkles, UploadCloud, Users } from 'lucide-react';
 import { demoCandidates, demoSubmissions } from '../lib/demo';
 import { timeAgo } from '../lib/format';
+import { downloadResume } from '../lib/resume';
 import { useTable, useTableChanges, type RealtimeEvent } from '../lib/useTable';
 import type { Candidate, ClientSubmission } from '../lib/types';
 import { CandidateDrawer } from '../components/CandidateDrawer';
@@ -36,6 +37,7 @@ export default function Candidates() {
   const [view, setView] = useState<View>('cards');
   const [openId, setOpenId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [dlId, setDlId] = useState<string | null>(null);
   const [fresh, setFresh] = useState<Set<string>>(new Set());
 
   // Highlight candidates that arrive over Realtime (e.g. from the Playwright sourcer) for a few seconds.
@@ -160,6 +162,7 @@ export default function Candidates() {
                 <th className="px-4 py-3 font-medium">Skills</th>
                 <th className="px-4 py-3 font-medium">Experience</th>
                 <th className="px-4 py-3 font-medium">Pipeline</th>
+                <th className="px-4 py-3 font-medium"><span className="sr-only">Resume</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -190,6 +193,22 @@ export default function Candidates() {
                   </td>
                   <td className="px-4 py-3"><ExperienceBadge years={c.experience_years} /></td>
                   <td className="px-4 py-3 text-xs text-muted">{pipelineCount(c.id) || '–'}</td>
+                  <td className="px-4 py-3">
+                    <button
+                    aria-label={`Download ${c.full_name} resume`}
+                    title="Download Resume"
+                    disabled={dlId === c.id}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDlId(c.id);
+                      void downloadResume(c.id, c.full_name).finally(() => setDlId(null));
+                    }}
+                    onKeyDown={(e) => e.stopPropagation()}
+                    className="rounded-md p-1 text-muted transition hover:bg-white/10 hover:text-fg"
+                  >
+                    {dlId === c.id ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+                  </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -244,6 +263,20 @@ export default function Candidates() {
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   {fresh.has(c.id) ? <Badge tone="emerald">New</Badge> : c.created_at && <span>{timeAgo(c.created_at)}</span>}
+                  <button
+                    aria-label={`Download ${c.full_name} resume`}
+                    title="Download Resume"
+                    disabled={dlId === c.id}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDlId(c.id);
+                      void downloadResume(c.id, c.full_name).finally(() => setDlId(null));
+                    }}
+                    onKeyDown={(e) => e.stopPropagation()}
+                    className="rounded-md p-1 transition hover:bg-white/10 hover:text-fg"
+                  >
+                    {dlId === c.id ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+                  </button>
                   {c.profile_url?.startsWith('http') && (
                     <a
                       href={c.profile_url}

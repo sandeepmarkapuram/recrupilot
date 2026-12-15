@@ -30,6 +30,8 @@ create table if not exists candidates (
   location text,
   parsed_summary text,
   email text,
+  resume_url text,
+  resume_text text,
   phone text,
   match_score smallint check (match_score between 0 and 100),
   match_reasoning text,
