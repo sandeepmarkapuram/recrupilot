@@ -1,0 +1,192 @@
+import { useMemo, useState } from 'react';
+import { Briefcase, Building2, ExternalLink, History, MapPin, Sparkles, UserPlus } from 'lucide-react';
+import { demoClients, demoJobOrders, demoSubmissions } from '../lib/demo';
+import { timeAgo } from '../lib/format';
+import { toast } from '../lib/toast';
+import { useTable } from '../lib/useTable';
+import type { Candidate, Client, ClientSubmission, JobOrder } from '../lib/types';
+import { Avatar, Badge, btnPrimary, Drawer, inputCls, portalTone, stageTone } from './ui';
+
+function Section({ icon: Icon, title, children }: { icon: typeof Sparkles; title: string; children: React.ReactNode }) {
+  return (
+    <section className="mb-6">
+      <h3 className="mb-2.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-muted">
+        <Icon size={13} /> {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+export function CandidateDrawer({ candidate, onClose }: { candidate: Candidate; onClose: () => void }) {
+  const clients = useTable<Client>('clients', demoClients);
+  const jobOrders = useTable<JobOrder>('job_orders', demoJobOrders);
+  const submissions = useTable<ClientSubmission>('client_submissions', demoSubmissions);
+
+  const [clientId, setClientId] = useState('');
+  const [jobOrderId, setJobOrderId] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const clientName = (id: string) => clients.rows.find((c) => c.id === id)?.name ?? 'Unknown client';
+  const jobTitle = (id: string | null | undefined) => (id ? jobOrders.rows.find((j) => j.id === id)?.title : undefined);
+
+  const history = useMemo(
+    () =>
+      submissions.rows
+        .filter((s) => s.candidate_id === candidate.id)
+        .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? '')),
+    [submissions.rows, candidate.id],
+  );
+  const openJobs = jobOrders.rows.filter((j) => j.client_id === clientId && j.status !== 'Closed');
+  const alreadyAtClient = clientId !== '' && history.some((s) => s.client_id === clientId);
+
+  const assign = async () => {
+    if (!clientId || alreadyAtClient) return;
+    setSaving(true);
+    const created = await submissions.insert({
+      candidate_id: candidate.id,
+      client_id: clientId,
+      job_order_id: jobOrderId || null,
+      stage: 'Sourced',
+      notes: null,
+    });
+    setSaving(false);
+    if (created) {
+      const job = jobTitle(jobOrderId || null);
+      toast(`${candidate.full_name} assigned to ${clientName(clientId)}${job ? ` · ${job}` : ''}.`);
+      setClientId('');
+      setJobOrderId('');
+    } else {
+      toast(`Could not assign ${candidate.full_name}: ${submissions.error ?? 'Supabase rejected the insert'}.`, 'error');
+    }
+  };
+
+  return (
+    <Drawer
+      title={candidate.full_name}
+      onClose={onClose}
+      header={
+        <div className="flex items-start gap-3">
+          <Avatar name={candidate.full_name} size={48} />
+          <div className="min-w-0">
+            <h2 className="truncate text-lg font-semibold tracking-tight">{candidate.full_name}</h2>
+            <p className="truncate text-sm text-muted">{candidate.title}</p>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <Badge tone={portalTone(candidate.portal)}>{candidate.portal}</Badge>
+              <Badge tone={candidate.experience_years != null ? 'amber' : 'slate'}>
+                <Briefcase size={11} />
+                {candidate.experience_years != null ? `${candidate.experience_years} yrs` : 'Exp. not stated'}
+              </Badge>
+              {candidate.location && (
+                <span className="inline-flex items-center gap-1 text-xs text-muted">
+                  <MapPin size={12} /> {candidate.location}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      }
+    >
+      <Section icon={Sparkles} title="AI-parsed summary">
+        <p className="rounded-xl border border-indigo-400/20 bg-gradient-to-br from-indigo-500/10 to-cyan-500/5 p-3.5 text-sm leading-relaxed">
+          {candidate.parsed_summary || 'No AI summary yet. Candidates sourced by the Playwright worker get one from Groq.'}
+        </p>
+      </Section>
+
+      <Section icon={Briefcase} title="Skills">
+        {candidate.skills?.length ? (
+          <div className="flex flex-wrap gap-1.5">
+            {candidate.skills.map((s) => (
+              <span key={s} className="rounded-md border border-line bg-surface px-2 py-1 text-xs">
+                {s}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-muted">No skills captured.</p>
+        )}
+        {candidate.profile_url && (
+          <a
+            href={candidate.profile_url}
+            target="_blank"
+            rel="noreferrer"
+            className="mt-3 inline-flex items-center gap-1.5 text-sm text-indigo-300 transition hover:text-indigo-200"
+          >
+            <ExternalLink size={14} /> View on {candidate.portal}
+          </a>
+        )}
+      </Section>
+
+      <Section icon={UserPlus} title="Assign to client & job order">
+        <div className="glass grid gap-2.5 p-3.5">
+          <label htmlFor="drawer-client" className="text-xs text-muted">Client</label>
+          <select
+            id="drawer-client"
+            className={inputCls}
+            value={clientId}
+            onChange={(e) => {
+              setClientId(e.target.value);
+              setJobOrderId('');
+            }}
+          >
+            <option value="">Select a client…</option>
+            {clients.rows.map((cl) => (
+              <option key={cl.id} value={cl.id}>
+                {cl.name}
+              </option>
+            ))}
+          </select>
+
+          <label htmlFor="drawer-job" className="text-xs text-muted">Job order</label>
+          <select
+            id="drawer-job"
+            className={inputCls}
+            value={jobOrderId}
+            disabled={!clientId}
+            onChange={(e) => setJobOrderId(e.target.value)}
+          >
+            <option value="">{clientId && openJobs.length === 0 ? 'No open job orders' : 'No specific job order'}</option>
+            {openJobs.map((j) => (
+              <option key={j.id} value={j.id}>
+                {j.title}
+                {j.location ? ` · ${j.location}` : ''}
+              </option>
+            ))}
+          </select>
+
+          {alreadyAtClient && (
+            <p className="text-xs text-amber-300">Already submitted to {clientName(clientId)}. Move them on the Pipeline board instead.</p>
+          )}
+          <button className={`${btnPrimary} mt-1`} disabled={!clientId || alreadyAtClient || saving} onClick={() => void assign()}>
+            <UserPlus size={15} /> {saving ? 'Assigning…' : 'Assign to pipeline'}
+          </button>
+        </div>
+      </Section>
+
+      <Section icon={History} title={`Submission history (${history.length})`}>
+        {history.length === 0 ? (
+          <p className="text-sm text-muted">Not submitted to any client yet.</p>
+        ) : (
+          <ol className="relative grid gap-3 border-l border-line pl-4">
+            {history.map((s) => (
+              <li key={s.id} className="anim-rise relative">
+                <span className="absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-bg bg-indigo-400" aria-hidden="true" />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="flex items-center gap-1.5 text-sm font-medium">
+                    <Building2 size={13} className="text-muted" /> {clientName(s.client_id)}
+                  </p>
+                  <Badge tone={stageTone[s.stage]}>{s.stage}</Badge>
+                </div>
+                <p className="mt-0.5 text-xs text-muted">
+                  {jobTitle(s.job_order_id) ?? 'General submission'}
+                  {s.created_at ? ` · ${timeAgo(s.created_at)}` : ''}
+                </p>
+                {s.notes && <p className="mt-1 text-xs italic text-muted">“{s.notes}”</p>}
+              </li>
+            ))}
+          </ol>
+        )}
+      </Section>
+    </Drawer>
+  );
+}

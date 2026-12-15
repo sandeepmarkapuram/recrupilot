@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Minus, Plus, Star } from 'lucide-react';
 import { demoEod, demoTasks } from '../lib/demo';
 import { useTable } from '../lib/useTable';
+import { toast } from '../lib/toast';
 import type { EodReview, RecruiterTask } from '../lib/types';
 import { Badge, btnPrimary, DemoBanner, inputCls, PageHeader } from '../components/ui';
 
@@ -32,7 +33,7 @@ function TaskProgress({ task, editable, onChange }: { task: RecruiterTask; edita
   const pct = Math.min(100, Math.round((task.progress_count / Math.max(1, task.target_count)) * 100));
   const done = task.progress_count >= task.target_count;
   return (
-    <li data-testid="task-item" className="glass p-3">
+    <li data-testid="task-item" className="glass anim-rise p-3.5">
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="text-sm font-medium">{task.title}</p>
@@ -43,7 +44,7 @@ function TaskProgress({ task, editable, onChange }: { task: RecruiterTask; edita
         <Badge tone={done ? 'emerald' : pct > 0 ? 'amber' : 'slate'}>{done ? 'Done' : `${pct}%`}</Badge>
       </div>
       <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10" aria-hidden="true">
-        <div className={`h-full ${done ? 'bg-emerald-400' : 'bg-indigo-400'}`} style={{ width: `${pct}%` }} />
+        <div className={`h-full rounded-full transition-[width] duration-500 ease-out ${done ? 'bg-gradient-to-r from-emerald-500 to-emerald-300' : 'bg-gradient-to-r from-indigo-500 to-cyan-400'}`} style={{ width: `${pct}%` }} />
       </div>
       <div className="mt-2 flex items-center justify-between text-xs text-muted">
         <span>
@@ -81,13 +82,15 @@ function TeamLeadView({ tasks, eod }: { tasks: ReturnType<typeof useTable<Recrui
   const assign = async (e: FormEvent) => {
     e.preventDefault();
     if (!recruiter.trim() || !title.trim()) return;
-    await tasks.insert({
+    const created = await tasks.insert({
       recruiter_name: recruiter.trim(),
       title: title.trim(),
       target_count: target,
       progress_count: 0,
       due_date: today(),
     });
+    if (created) toast(`Task assigned to ${created.recruiter_name}.`);
+    else toast(`Couldn't assign task. ${tasks.error ?? ''}`.trim(), 'error');
     setTitle('');
   };
 
@@ -118,7 +121,11 @@ function TeamLeadView({ tasks, eod }: { tasks: ReturnType<typeof useTable<Recrui
         {eod.rows.length === 0 && <p className="glass p-6 text-center text-sm text-muted">No EOD submissions yet.</p>}
         <ul className="grid gap-2">
           {eod.rows.map((r) => (
-            <EodCard key={r.id} review={r} onSave={(patch) => void eod.update(r.id, patch)} />
+            <EodCard key={r.id} review={r} onSave={(patch) =>
+                void eod.update(r.id, patch).then((ok) =>
+                  toast(ok ? `Review saved for ${r.recruiter_name}.` : `Couldn't save review. ${eod.error ?? ''}`.trim(), ok ? 'success' : 'error'),
+                )
+              } />
           ))}
         </ul>
       </div>
@@ -132,7 +139,7 @@ function EodCard({ review, onSave }: { review: EodReview; onSave: (p: Partial<Eo
   const reviewed = review.rating !== null;
 
   return (
-    <li data-testid="eod-item" className="glass p-3">
+    <li data-testid="eod-item" className="glass anim-rise p-3.5">
       <div className="flex items-center justify-between">
         <p className="text-sm font-medium">{review.recruiter_name}</p>
         <Badge tone={reviewed ? 'emerald' : 'amber'}>{reviewed ? 'Reviewed' : 'Pending review'}</Badge>
@@ -171,13 +178,18 @@ function RecruiterView({ tasks, eod }: { tasks: ReturnType<typeof useTable<Recru
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!summary.trim() || !name.trim()) return;
-    await eod.insert({
+    const created = await eod.insert({
       recruiter_name: name.trim(),
       summary: summary.trim(),
       submitted_at: new Date().toISOString(),
       rating: null,
       tl_feedback: null,
     });
+    if (!created) {
+      toast(`Couldn't submit EOD. ${eod.error ?? ''}`.trim(), 'error');
+      return;
+    }
+    toast('EOD submitted for Team Lead review.');
     setSummary('');
     setSent(true);
   };
@@ -233,7 +245,7 @@ function RecruiterView({ tasks, eod }: { tasks: ReturnType<typeof useTable<Recru
 export default function Team() {
   const [role, setRole] = useState<Role>('Team Lead');
   const tasks = useTable<RecruiterTask>('recruiter_tasks', demoTasks);
-  const eod = useTable<EodReview>('eod_reviews', demoEod);
+  const eod = useTable<EodReview>('eod_reviews', demoEod, { column: 'submitted_at' });
 
   return (
     <section aria-label="Team tasks and EOD reviews">
@@ -248,7 +260,7 @@ export default function Team() {
                 role="tab"
                 aria-selected={role === r}
                 onClick={() => setRole(r)}
-                className={`rounded-lg px-3 py-1.5 text-sm ${role === r ? 'bg-indigo-500 text-white' : 'text-muted hover:text-fg'}`}
+                className={`rounded-lg px-3 py-1.5 text-sm transition ${role === r ? 'bg-indigo-500 text-white shadow' : 'text-muted hover:text-fg'}`}
               >
                 {r}
               </button>

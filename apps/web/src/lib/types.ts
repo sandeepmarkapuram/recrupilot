@@ -15,6 +15,24 @@ export interface Client {
   industry?: string | null;
 }
 
+export interface JobOrder {
+  id: string;
+  client_id: string;
+  title: string;
+  location?: string | null;
+  status: string;
+  created_at?: string;
+}
+
+export interface CommandLog {
+  id: string;
+  channel: 'text' | 'voice';
+  input: string | null;
+  action: string | null;
+  response: string | null;
+  created_at: string;
+}
+
 export interface Candidate {
   id: string;
   full_name: string;
@@ -32,6 +50,7 @@ export interface ClientSubmission {
   id: string;
   candidate_id: string;
   client_id: string;
+  job_order_id?: string | null;
   stage: Stage;
   notes: string | null;
   created_at?: string;
@@ -59,5 +78,8 @@ export interface EodReview {
 export interface CommandResult {
   action?: string;
   message?: string;
+  /** Worker parse engine: "groq" or "local". */
+  engine?: string;
+  transcript?: string;
   raw?: unknown;
 }

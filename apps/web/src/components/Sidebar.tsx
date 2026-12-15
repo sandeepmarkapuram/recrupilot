@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
-import { Columns3, Moon, Plane, Sun, Users, ClipboardCheck } from 'lucide-react';
+import { ClipboardCheck, Columns3, Moon, Plane, Sun, Users } from 'lucide-react';
+import { useRealtimeStatus } from '../lib/useTable';
 
 const links = [
   { to: '/candidates', label: 'Talent Pool', icon: Users },
@@ -8,10 +9,17 @@ const links = [
   { to: '/team', label: 'Team & EOD', icon: ClipboardCheck },
 ];
 
+const liveStyles = {
+  live: { dot: 'bg-emerald-400 live-dot', text: 'Live sync', title: 'Supabase Realtime connected' },
+  connecting: { dot: 'bg-amber-400 live-dot', text: 'Connecting', title: 'Connecting to Supabase Realtime' },
+  error: { dot: 'bg-rose-400', text: 'Sync error', title: 'Realtime failed: check the supabase_realtime publication' },
+  off: { dot: 'bg-slate-500', text: 'Demo data', title: 'Supabase not configured' },
+};
+
 export function Sidebar() {
-  const [theme, setTheme] = useState<'dark' | 'light'>(
-    () => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'),
-  );
+  const status = useRealtimeStatus();
+  const live = liveStyles[status];
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'));
 
   const toggle = () => {
     const next = theme === 'dark' ? 'light' : 'dark';
@@ -25,12 +33,15 @@ export function Sidebar() {
   };
 
   return (
-    <aside className="flex w-16 shrink-0 flex-col border-r border-line bg-surface p-2 md:w-60 md:p-4">
-      <div className="mb-6 flex items-center gap-2 px-1">
-        <div className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-indigo-500 to-emerald-400 text-white">
+    <aside className="flex w-16 shrink-0 flex-col border-r border-line bg-card/60 p-2 backdrop-blur md:w-60 md:p-4">
+      <div className="mb-7 flex items-center gap-2.5 px-1 pt-1">
+        <div className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-indigo-500 via-indigo-400 to-cyan-400 text-white shadow-[0_8px_24px_-8px_rgb(99_102_241/0.8)]">
           <Plane size={18} />
         </div>
-        <span className="hidden text-lg font-semibold tracking-tight md:block">RecruPilot</span>
+        <div className="hidden md:block">
+          <p className="text-[15px] font-semibold leading-none tracking-tight">RecruPilot</p>
+          <p className="mt-1 text-[11px] text-muted">AI Recruitment CRM</p>
+        </div>
       </div>
 
       <nav aria-label="Main" className="flex flex-1 flex-col gap-1">
@@ -38,10 +49,11 @@ export function Sidebar() {
           <NavLink
             key={to}
             to={to}
+            title={label}
             className={({ isActive }) =>
-              `flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${
+              `relative flex items-center justify-center gap-3 rounded-lg px-3 py-2.5 text-sm transition md:justify-start ${
                 isActive
-                  ? 'bg-indigo-500/15 text-indigo-300 ring-1 ring-inset ring-indigo-400/30'
+                  ? 'bg-indigo-500/12 font-medium text-fg ring-1 ring-inset ring-indigo-400/25 before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-indigo-400'
                   : 'text-muted hover:bg-white/5 hover:text-fg'
               }`
             }
@@ -52,10 +64,15 @@ export function Sidebar() {
         ))}
       </nav>
 
+      <div title={live.title} className="mb-2 flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs text-muted md:justify-start">
+        <span className={`h-2 w-2 shrink-0 rounded-full ${live.dot}`} aria-hidden="true" />
+        <span className="hidden md:inline" role="status">{live.text}</span>
+      </div>
+
       <button
         onClick={toggle}
         aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-        className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted hover:bg-white/5 hover:text-fg"
+        className="flex items-center justify-center gap-3 rounded-lg px-3 py-2 text-sm text-muted transition hover:bg-white/5 hover:text-fg md:justify-start"
       >
         {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
         <span className="hidden md:block">{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
