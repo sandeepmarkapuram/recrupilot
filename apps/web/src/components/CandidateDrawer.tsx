@@ -91,15 +91,15 @@ export function CandidateDrawer({ candidate, onClose }: { candidate: Candidate; 
         </div>
       }
     >
-      <div className="mb-6 flex gap-2">
+      <div className="mb-6 grid grid-cols-2 gap-3">
         <button
-          className={`${btnPrimary} min-w-0 flex-1`}
+          className={`${btnPrimary} inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap px-4 py-2 text-sm font-medium`}
           onClick={() => navigate(`/voice-screen?tab=simulator&candidate=${candidate.id}`)}
         >
           <Mic size={15} /> Start Voice Screen
         </button>
         <button
-          className={`${inputCls} flex w-auto shrink-0 items-center gap-1.5 hover:bg-white/10`}
+          className={`${inputCls} inline-flex h-10 w-auto items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium hover:bg-white/10`}
           disabled={downloading}
           data-testid="download-resume"
           onClick={() => {
