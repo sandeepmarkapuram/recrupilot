@@ -11,11 +11,13 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
+    "@types/pdfkit": "^0.17.7",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "multer": "^2.5.0",
     "pdf-parse": "^2.4.5",
+    "pdfkit": "^0.21.0",
     "playwright": "^1.66.0"
   },
   "devDependencies": {

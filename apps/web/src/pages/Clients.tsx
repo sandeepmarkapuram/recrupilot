@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Building2, Mail, MapPin, Pencil, Phone, Plus, Search, Users } from 'lucide-react';
+import { Briefcase, Building2, ChevronDown, Mail, MapPin, Pencil, Phone, Plus, Search, Users } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiJson } from '../lib/api';
 import { demoClients } from '../lib/demo';
 import { toast } from '../lib/toast';
 import type { ClientStatus, ClientSummary } from '../lib/types';
+import { ClientJobs } from '../components/ClientJobs';
 import { Badge, btnPrimary, DemoBanner, inputCls, Modal, PageHeader, Skeleton, type Tone } from '../components/ui';
 
 const STATUS_TONE: Record<ClientStatus, Tone> = { active: 'emerald', prospect: 'amber', inactive: 'slate' };
@@ -95,6 +96,8 @@ export default function Clients() {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<ClientSummary | 'new' | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const toggleJobs = (id: string) => setExpanded((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const load = useCallback(async () => {
     if (isDemo) return;
@@ -184,12 +187,18 @@ export default function Clients() {
                   <Badge tone="indigo">{c.mapped_candidates} mapped</Badge>
                   <Badge tone="cyan">{c.open_job_orders} open jobs</Badge>
                 </div>
+                {!isDemo && (
+                  <button aria-expanded={expanded.has(c.id)} aria-label={`Job orders for ${c.name}`} onClick={() => toggleJobs(c.id)} className="inline-flex items-center gap-1 rounded-md p-1 text-xs text-muted transition hover:bg-white/10 hover:text-fg">
+                    <Briefcase size={13} /> Job Orders <ChevronDown size={13} className={expanded.has(c.id) ? 'rotate-180' : ''} />
+                  </button>
+                )}
                 {permissions.canManageClients && !isDemo && (
                   <button aria-label={`Edit ${c.name}`} title="Edit Client" onClick={() => setEditing(c)} className="inline-flex items-center gap-1 rounded-md p-1 text-xs text-muted transition hover:bg-white/10 hover:text-fg">
                     <Pencil size={13} /> Edit Client
                   </button>
                 )}
               </div>
+              {expanded.has(c.id) && <ClientJobs clientId={c.id} />}
             </article>
           ))}
         </div>

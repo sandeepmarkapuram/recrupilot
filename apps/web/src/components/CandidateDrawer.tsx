@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Briefcase, Building2, Download, ExternalLink, History, Loader2, MapPin, Mic, Sparkles, Target, UserCheck, UserPlus } from 'lucide-react';
+import { Briefcase, Building2, Download, ExternalLink, FileText, History, Loader2, MapPin, Mic, Sparkles, Target, UserCheck, UserPlus } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiJson } from '../lib/api';
 import { CANDIDATE_STATUSES } from '../lib/permissions';
@@ -121,6 +121,9 @@ export function CandidateDrawer({ candidate, onClose }: { candidate: Candidate; 
             <p className="truncate text-sm text-muted">{candidate.title}</p>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <Badge tone={portalTone(candidate.portal)}>{candidate.portal}</Badge>
+              {candidate.sourced_by && <Badge tone="violet"><UserCheck size={11} /> Sourced by {team.find((m) => m.id === candidate.sourced_by)?.full_name ?? 'Unknown'}</Badge>}
+              {candidate.source_platform && candidate.source_platform !== candidate.portal && <Badge tone={portalTone(candidate.source_platform)}>{candidate.source_platform}</Badge>}
+              {candidate.resume_is_generated && <Badge tone="amber"><FileText size={11} /> Auto-Generated Resume</Badge>}
               <Badge tone={candidate.experience_years != null ? 'amber' : 'slate'}>
                 <Briefcase size={11} />
                 {candidate.experience_years != null ? `${candidate.experience_years} yrs` : 'Exp. not stated'}

@@ -38,7 +38,7 @@ export const stageTone: Record<Stage, Tone> = {
 export const statusTone = (status: string): Tone =>
   ({ Screening: 'cyan', Shortlisted: 'indigo', 'Submitted to Client': 'indigo', Interviewing: 'violet', Offered: 'amber', Joined: 'emerald', Rejected: 'rose' } as Record<string, Tone>)[status] ?? 'slate';
 
-const portalTones: Record<string, Tone> = { LinkedIn: 'indigo', GitHub: 'violet', 'Stack Overflow': 'amber', Naukri: 'cyan', Indeed: 'emerald', 'Resume Upload': 'rose' };
+const portalTones: Record<string, Tone> = { LinkedIn: 'indigo', GitHub: 'violet', 'Stack Overflow': 'amber', Naukri: 'cyan', Indeed: 'emerald', 'Resume Upload': 'rose', Instahyre: 'violet', Hirist: 'amber', Cutshort: 'cyan', Wellfound: 'emerald', Glassdoor: 'emerald', Upwork: 'emerald', 'Public Portfolios': 'rose' };
 export const portalTone = (p: string): Tone => portalTones[p] ?? 'slate';
 
 const avatarGradients = [

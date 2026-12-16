@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Briefcase, Building2, Download, ExternalLink, Loader2, LayoutGrid, MapPin, Rows3, Search, Sparkles, UploadCloud, UserCheck, Users } from 'lucide-react';
+import { Briefcase, Building2, Download, ExternalLink, FileText, Loader2, LayoutGrid, MapPin, Rows3, Search, Sparkles, UploadCloud, UserCheck, Users } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { demoCandidates, demoClients, demoSubmissions } from '../lib/demo';
 import { useTeam } from '../lib/useTeam';
@@ -39,6 +39,8 @@ export default function Candidates() {
 
   const [query, setQuery] = useState('');
   const [portal, setPortal] = useState('All');
+  const [sourcedBy, setSourcedBy] = useState('All');
+  const [platform, setPlatform] = useState('All');
   const [view, setView] = useState<View>('cards');
   const [openId, setOpenId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -59,14 +61,22 @@ export default function Candidates() {
 
   const portals = useMemo(() => ['All', ...new Set(candidates.rows.map((c) => c.portal))], [candidates.rows]);
 
+  const platforms = useMemo(() => ['All', ...new Set(candidates.rows.map((c) => c.source_platform).filter((p): p is string => Boolean(p)))], [candidates.rows]);
+  const sourcers = useMemo(() => {
+    const ids = new Set(candidates.rows.map((c) => c.sourced_by).filter((i): i is string => Boolean(i)));
+    return team.filter((m) => ids.has(m.id));
+  }, [candidates.rows, team]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return candidates.rows.filter((c) => {
       if (portal !== 'All' && c.portal !== portal) return false;
+      if (sourcedBy !== 'All' && c.sourced_by !== sourcedBy) return false;
+      if (platform !== 'All' && c.source_platform !== platform) return false;
       if (!q) return true;
       return [c.full_name, c.title, c.location ?? '', c.parsed_summary ?? '', ...(c.skills ?? [])].join(' ').toLowerCase().includes(q);
     });
-  }, [candidates.rows, query, portal]);
+  }, [candidates.rows, query, portal, sourcedBy, platform]);
 
   const stats = useMemo(() => {
     const dayAgo = Date.now() - 86_400_000;
@@ -79,6 +89,7 @@ export default function Candidates() {
   }, [candidates.rows, submissions.rows]);
 
   const clientName = (c: Candidate) => clients.rows.find((cl) => cl.id === c.client_id)?.name;
+  const sourcerName = (c: Candidate) => team.find((m) => m.id === c.sourced_by)?.full_name;
   const recruiterName = (c: Candidate) => team.find((m) => m.id === c.assigned_recruiter_id)?.full_name;
   const pipelineCount = (id: string) => submissions.rows.filter((s) => s.candidate_id === id).length;
   const open = candidates.rows.find((c) => c.id === openId) ?? null;
@@ -134,6 +145,13 @@ export default function Candidates() {
               {p === 'All' ? 'All portals' : p}
             </option>
           ))}
+        </select>
+        <select aria-label="Filter by sourced by" className={`${inputCls} sm:w-48`} value={sourcedBy} onChange={(e) => setSourcedBy(e.target.value)}>
+          <option value="All">All employees</option>
+          {sourcers.map((m) => <option key={m.id} value={m.id}>{m.full_name}</option>)}
+        </select>
+        <select aria-label="Filter by source platform" className={`${inputCls} sm:w-48`} value={platform} onChange={(e) => setPlatform(e.target.value)}>
+          {platforms.map((p) => <option key={p} value={p}>{p === 'All' ? 'All platforms' : p}</option>)}
         </select>
         <div role="group" aria-label="Layout" className="hidden shrink-0 rounded-lg border border-line bg-card p-0.5 md:flex">
           {([['cards', LayoutGrid], ['table', Rows3]] as const).map(([v, Icon]) => (
@@ -259,6 +277,14 @@ export default function Candidates() {
                 ))}
                 {(c.skills?.length ?? 0) > 6 && <span className="px-1 text-[11px] text-muted">+{c.skills.length - 6}</span>}
               </div>
+
+              {(c.sourced_by || c.source_platform || c.resume_is_generated) && (
+                <div className="mt-3 flex flex-wrap gap-1.5" data-testid="candidate-sourcing-badges">
+                  {c.sourced_by && <Badge tone="violet"><UserCheck size={11} /> Sourced by {sourcerName(c) ?? 'Unknown'}</Badge>}
+                  {c.source_platform && <Badge tone={portalTone(c.source_platform)}>{c.source_platform}</Badge>}
+                  {c.resume_is_generated && <Badge tone="amber"><FileText size={11} /> Auto-Generated Resume</Badge>}
+                </div>
+              )}
 
               {(clientName(c) || recruiterName(c) || (c.status && c.status !== 'New')) && (
                 <div className="mt-3 flex flex-wrap gap-1.5" data-testid="candidate-mapping-badges">

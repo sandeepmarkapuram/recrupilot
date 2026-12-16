@@ -69,6 +69,11 @@ export interface Candidate {
   client_id?: string | null;
   assigned_recruiter_id?: string | null;
   status?: string | null;
+  sourced_by?: string | null;
+  source_platform?: string | null;
+  source_profile_url?: string | null;
+  resume_is_generated?: boolean | null;
+  job_order_id?: string | null;
   created_at?: string;
 }
 
@@ -145,4 +150,58 @@ export interface ScreeningResult {
   ai_summary: string;
   stage_updated?: boolean;
   save_error?: string;
+}
+
+export const ALL_SOURCING_PLATFORMS = [
+  'LinkedIn', 'Naukri', 'Instahyre', 'Hirist', 'Cutshort', 'Monster', 'Shine', 'Foundit',
+  'Wellfound', 'Glassdoor', 'Indeed', 'Talboss', 'Upwork', 'GitHub', 'Public Portfolios',
+] as const;
+
+export type ScheduleFrequency = 'every_12h' | 'daily' | 'every_3d' | 'weekly';
+export const FREQUENCY_LABELS: Record<ScheduleFrequency, string> = {
+  every_12h: 'Every 12 Hours',
+  daily: 'Daily',
+  every_3d: 'Every 3 Days',
+  weekly: 'Weekly',
+};
+
+export interface TargetCriteria {
+  company_tiers: string[];
+  college_tiers: string[];
+  keywords: string[];
+}
+
+export interface SourcingSchedule {
+  id: string;
+  job_order_id: string;
+  frequency: ScheduleFrequency;
+  max_candidates_per_run: number;
+  is_active: boolean;
+  last_run_at: string | null;
+  next_run_at: string;
+  last_run_summary: { ok?: boolean; addedCount?: number; skippedMissingContact?: number; error?: string } | null;
+}
+
+/** A job order from GET /api/jobs, with the sourcing fields and computed counts. */
+export interface JobDetail extends JobOrder {
+  designation?: string | null;
+  min_exp_years?: number | null;
+  max_exp_years?: number | null;
+  salary_budget?: string | null;
+  target_criteria: TargetCriteria;
+  jd_text?: string | null;
+  jd_file_name?: string | null;
+  sourcing_platforms: string[];
+  client_name: string | null;
+  sourced_candidates_count: number;
+  is_sourcing_ready: boolean;
+  missing_fields: string[];
+  sourcing_schedule: SourcingSchedule | null;
+}
+
+export interface SourcingSummary {
+  addedCount: number;
+  skippedMissingContact: number;
+  skippedDuplicate: number;
+  platformBreakdown: Record<string, number>;
 }

@@ -9,6 +9,8 @@ import { groqChatCompletion, groqTranscribeAudio } from './groq.js';
 import { requireAuth, requireCapability } from './authMiddleware.js';
 import { registerAuthRoutes } from './teamRoutes.js';
 import { registerClientRoutes } from './clientRoutes.js';
+import { registerJobRoutes } from './jobRoutes.js';
+import { runDueSchedules } from './sourcingEngine.js';
 import { runPlaywrightSourcing, type SourcingRequest } from './sourcer.js';
 
 /** Treats empty values and `YOUR_…` placeholders as unset. */
@@ -180,6 +182,7 @@ const auth = requireAuth(supabase);
 const recruiting = requireCapability('canAccessRecruitingWorkspace');
 registerAuthRoutes(app, supabase);
 registerClientRoutes(app, supabase);
+registerJobRoutes(app, supabase);
 
 app.get('/health', (_req: Request, res: Response) => {
   res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() });
@@ -374,3 +377,17 @@ app.post('/api/screening/evaluate', auth, recruiting, async (req: Request, res: 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`RecruPilot worker on http://localhost:${PORT} (groq: ${Boolean(GROQ_API_KEY)}, supabase: ${Boolean(supabase)})`);
 });
+
+// Scheduled AI sourcing: check for due schedules every 5 minutes (POST /api/sourcing/run-due does the same on demand).
+if (supabase && GROQ_API_KEY) {
+  let ticking = false;
+  setInterval(() => {
+    if (ticking) return;
+    ticking = true;
+    runDueSchedules(supabase)
+      .catch((e) => console.error('Scheduled sourcing tick failed:', e))
+      .finally(() => {
+        ticking = false;
+      });
+  }, 5 * 60 * 1000).unref();
+}
