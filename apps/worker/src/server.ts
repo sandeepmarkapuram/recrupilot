@@ -6,7 +6,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { extractPdfText, parseResume, ResumeError, saveResumeCandidate, scoreMatch, type MatchAnalysis } from './resume.js';
 import { gradeScreening, saveSession, ScreeningError, transcribeAudio, type QaPair } from './screening.js';
 import { groqChatCompletion, groqTranscribeAudio } from './groq.js';
-import { requireAuth } from './authMiddleware.js';
+import { requireAuth, requireCapability } from './authMiddleware.js';
 import { registerAuthRoutes } from './teamRoutes.js';
 import { registerClientRoutes } from './clientRoutes.js';
 import { runPlaywrightSourcing, type SourcingRequest } from './sourcer.js';
@@ -177,6 +177,7 @@ async function storeResumePdf(sb: SupabaseClient, organizationId: string, fileNa
 }
 
 const auth = requireAuth(supabase);
+const recruiting = requireCapability('canAccessRecruitingWorkspace');
 registerAuthRoutes(app, supabase);
 registerClientRoutes(app, supabase);
 
@@ -189,7 +190,7 @@ app.get('/', (_req: Request, res: Response) => {
 });
 
 /** Runs a sourcing job and waits for the full result (GitHub + X-ray, enrichment, upsert). */
-app.post('/api/source', auth, async (req: Request, res: Response) => {
+app.post('/api/source', auth, recruiting, async (req: Request, res: Response) => {
   if (sourcingRun) {
     res.status(409).json({ error: 'A sourcing run is already in progress.' });
     return;
@@ -210,7 +211,7 @@ app.post('/api/source', auth, async (req: Request, res: Response) => {
   }
 });
 
-app.post('/api/command/text', auth, async (req: Request, res: Response) => {
+app.post('/api/command/text', auth, recruiting, async (req: Request, res: Response) => {
   const text = String(req.body?.text ?? req.body?.command ?? '').trim();
   if (!text) {
     res.status(400).json({ error: 'Body must include "text".' });
@@ -223,7 +224,7 @@ app.post('/api/command/text', auth, async (req: Request, res: Response) => {
   }
 });
 
-app.post('/api/command/voice', auth, upload.single('audio'), async (req: Request, res: Response) => {
+app.post('/api/command/voice', auth, recruiting, upload.single('audio'), async (req: Request, res: Response) => {
   if (!req.file) {
     res.status(400).json({ error: 'Multipart field "audio" is required.' });
     return;
@@ -241,7 +242,7 @@ app.post('/api/command/voice', auth, upload.single('audio'), async (req: Request
 });
 
 /** Parses an uploaded resume PDF with Groq, optionally scores it against a job order, and upserts the candidate. */
-app.post('/api/candidates/upload-resume', auth, upload.single('resume'), async (req: Request, res: Response) => {
+app.post('/api/candidates/upload-resume', auth, recruiting, upload.single('resume'), async (req: Request, res: Response) => {
   if (!req.file) {
     res.status(400).json({ error: 'Multipart field "resume" (PDF) is required.' });
     return;
@@ -273,7 +274,7 @@ app.post('/api/candidates/upload-resume', auth, upload.single('resume'), async (
 });
 
 /** Downloads a candidate's original resume PDF, or a .txt of the parsed text for older records. */
-app.get('/api/candidates/:id/resume', auth, async (req: Request, res: Response) => {
+app.get('/api/candidates/:id/resume', auth, recruiting, async (req: Request, res: Response) => {
   if (!supabase) {
     res.status(503).json({ error: 'Resume download needs Supabase credentials in apps/worker/.env.' });
     return;
@@ -314,7 +315,7 @@ app.get('/api/candidates/:id/resume', auth, async (req: Request, res: Response) 
 });
 
 /** Transcribes one recorded interview answer with Groq Whisper. */
-app.post('/api/screening/transcribe', auth, upload.single('audio'), async (req: Request, res: Response) => {
+app.post('/api/screening/transcribe', auth, recruiting, upload.single('audio'), async (req: Request, res: Response) => {
   if (!req.file) {
     res.status(400).json({ error: 'Multipart field "audio" is required.' });
     return;
@@ -331,7 +332,7 @@ app.post('/api/screening/transcribe', auth, upload.single('audio'), async (req: 
 });
 
 /** Grades a finished screening against the recruiter's expected answers and stores the session. */
-app.post('/api/screening/evaluate', auth, async (req: Request, res: Response) => {
+app.post('/api/screening/evaluate', auth, recruiting, async (req: Request, res: Response) => {
   const { candidateId, jobOrderId, templateId, qaPairs } = (req.body ?? {}) as Record<string, unknown>;
   if (typeof candidateId !== 'string' || !candidateId || !Array.isArray(qaPairs) || qaPairs.length === 0) {
     res.status(400).json({ error: 'Body needs "candidateId" and a non-empty "qaPairs" array.' });

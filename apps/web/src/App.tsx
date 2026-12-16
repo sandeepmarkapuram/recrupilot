@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useCallback, useEffect, useRef } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
@@ -11,6 +12,7 @@ import { demoCandidates, demoSubmissions } from './lib/demo';
 import { toast } from './lib/toast';
 import { useTable, useTableChanges, type RealtimeEvent } from './lib/useTable';
 import type { Candidate, ClientSubmission } from './lib/types';
+import { defaultLandingRoute } from './lib/permissions';
 import Candidates from './pages/Candidates';
 import Clients from './pages/Clients';
 import MyProfile from './pages/MyProfile';
@@ -41,9 +43,21 @@ function LiveNotifier() {
   return null;
 }
 
+/** Redirects HR Admin away from recruiting-only pages. */
+function RecruitingOnly({ children }: { children: ReactNode }) {
+  const { permissions } = useAuth();
+  return permissions.canAccessRecruitingWorkspace ? <>{children}</> : <Navigate to="/clients" replace />;
+}
+
+/** Sends the user to the landing page for their role. */
+function RoleHome() {
+  const { profile } = useAuth();
+  return <Navigate to={defaultLandingRoute(profile?.role)} replace />;
+}
+
 /** Gate for every app route: login first, then the forced password reset, then the app shell. */
 function ProtectedLayout() {
-  const { loading, session, profile } = useAuth();
+  const { loading, session, profile, permissions } = useAuth();
   if (loading) {
     return (
       <div className="grid min-h-full place-items-center text-muted" role="status" aria-label="Loading">
@@ -59,7 +73,7 @@ function ProtectedLayout() {
       <div className="flex h-full">
         <Sidebar />
         <div className="flex min-w-0 flex-1 flex-col">
-          <CommandBar />
+          {permissions.canAccessRecruitingWorkspace && <CommandBar />}
           <main className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8">
             <div className="mx-auto max-w-[1600px]">
               <Outlet />
@@ -78,15 +92,16 @@ export default function App() {
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route element={<ProtectedLayout />}>
-            <Route path="/" element={<Navigate to="/candidates" replace />} />
-            <Route path="/candidates" element={<Candidates />} />
+            <Route path="/" element={<RoleHome />} />
+            <Route path="/candidates" element={<RecruitingOnly><Candidates /></RecruitingOnly>} />
             <Route path="/clients" element={<Clients />} />
-            <Route path="/pipeline" element={<Pipeline />} />
-            <Route path="/voice-screen" element={<VoiceScreen />} />
-            <Route path="/screening" element={<Navigate to="/voice-screen" replace />} />
+            <Route path="/pipeline" element={<RecruitingOnly><Pipeline /></RecruitingOnly>} />
+            <Route path="/voice-screen" element={<RecruitingOnly><VoiceScreen /></RecruitingOnly>} />
+            <Route path="/screening" element={<RecruitingOnly><Navigate to="/voice-screen" replace /></RecruitingOnly>} />
+            <Route path="/tasks" element={<RecruitingOnly><Navigate to="/team" replace /></RecruitingOnly>} />
             <Route path="/team" element={<Team />} />
             <Route path="/profile" element={<MyProfile />} />
-            <Route path="*" element={<Navigate to="/candidates" replace />} />
+            <Route path="*" element={<RoleHome />} />
           </Route>
         </Routes>
         <Toaster />

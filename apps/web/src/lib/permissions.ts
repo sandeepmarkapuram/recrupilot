@@ -44,9 +44,20 @@ export function roleForDesignation(designation: string | null | undefined): AppR
   return null;
 }
 
+/** Talent Pool, Pipeline, Voice Screen and Tasks & EOD are for HR Manager / Recruiter only; HR Admin (and legacy admin roles) are excluded. */
+export function canAccessRecruitingWorkspace(rawRole: string | null | undefined): boolean {
+  return normalizeRole(rawRole) !== 'hr_admin';
+}
+
+/** Where a user lands after login or when visiting `/`. */
+export function defaultLandingRoute(rawRole: string | null | undefined): '/clients' | '/candidates' {
+  return canAccessRecruitingWorkspace(rawRole) ? '/candidates' : '/clients';
+}
+
 export interface Permissions {
   role: AppRole;
   canManageEmployees: boolean;
+  canAccessRecruitingWorkspace: boolean;
   canManageClients: boolean;
   canAccessTasksAndEod: boolean;
   canAssignTasks: boolean;
@@ -64,6 +75,7 @@ export function permissionsFor(rawRole: string | null | undefined): Permissions 
   return {
     role,
     canManageEmployees: role === 'hr_admin',
+    canAccessRecruitingWorkspace: manager || recruiter,
     canManageClients: role === 'hr_admin' || manager,
     canAccessTasksAndEod: manager || recruiter,
     canAssignTasks: manager,

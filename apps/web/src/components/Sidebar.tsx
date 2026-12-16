@@ -6,12 +6,12 @@ import { Avatar, Badge } from './ui';
 import { useRealtimeStatus } from '../lib/useTable';
 
 const allLinks = [
-  { to: '/candidates', label: 'Talent Pool', icon: Users },
-  { to: '/pipeline', label: 'Pipeline', icon: Columns3 },
-  { to: '/clients', label: 'Clients', icon: Building2 },
-  { to: '/voice-screen', label: 'Voice Screen', icon: Mic },
-  { to: '/team', label: 'Team & EOD', icon: ClipboardCheck },
-  { to: '/profile', label: 'My Profile', icon: UserCircle },
+  { to: '/candidates', label: 'Talent Pool', icon: Users, recruiting: true },
+  { to: '/pipeline', label: 'Pipeline', icon: Columns3, recruiting: true },
+  { to: '/clients', label: 'Clients', icon: Building2, recruiting: false },
+  { to: '/voice-screen', label: 'Voice Screen', icon: Mic, recruiting: true },
+  { to: '/team', label: 'Team & EOD', icon: ClipboardCheck, recruiting: false },
+  { to: '/profile', label: 'My Profile', icon: UserCircle, recruiting: false },
 ];
 
 const liveStyles = {
@@ -24,7 +24,7 @@ const liveStyles = {
 export function Sidebar() {
   const status = useRealtimeStatus();
   const { profile, organizationName, signOut, isDemo, permissions } = useAuth();
-  const links = allLinks.map((l) => (l.to === '/team' && !permissions.canAccessTasksAndEod ? { ...l, label: 'Team / Employees' } : l));
+  const links = allLinks.filter((l) => !l.recruiting || permissions.canAccessRecruitingWorkspace).map((l) => (l.to === '/team' && !permissions.canAccessTasksAndEod ? { ...l, label: 'Team' } : l));
   const live = liveStyles[status];
   const [theme, setTheme] = useState<'dark' | 'light'>(() => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'));
 
