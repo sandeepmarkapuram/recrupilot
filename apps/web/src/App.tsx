@@ -43,7 +43,7 @@ function LiveNotifier() {
   return null;
 }
 
-/** Redirects HR Admin away from recruiting-only pages. */
+/** Redirects Admin away from recruiting-only pages. */
 function RecruitingOnly({ children }: { children: ReactNode }) {
   const { permissions } = useAuth();
   return permissions.canAccessRecruitingWorkspace ? <>{children}</> : <Navigate to="/clients" replace />;

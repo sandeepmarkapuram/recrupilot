@@ -24,13 +24,13 @@ export interface Profile {
 }
 
 export const ROLE_LABEL: Record<MemberRole, string> = {
-  super_admin: 'Super Admin',
-  admin: 'Admin',
-  org_admin: 'HR Admin',
+  super_admin: ROLE_LABELS.hr_admin,
+  admin: ROLE_LABELS.hr_admin,
+  org_admin: ROLE_LABELS.hr_admin,
   hr_admin: ROLE_LABELS.hr_admin,
-  hr_manager: 'HR Manager (Above Lead)',
-  team_lead: ROLE_LABELS.recruiter,
-  recruiter: 'Employee / Recruiter (Lead & Below)',
+  hr_manager: ROLE_LABELS.hr_manager,
+  team_lead: ROLE_LABELS.hr_manager,
+  recruiter: ROLE_LABELS.recruiter,
 };
 
 interface AuthState {

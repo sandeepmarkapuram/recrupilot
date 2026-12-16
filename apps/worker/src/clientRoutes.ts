@@ -139,13 +139,13 @@ export function registerClientRoutes(app: Express, supabase: SupabaseClient | nu
         if (!job) throw new HttpError(404, 'Job order not found for this client.');
       }
 
-      // Only an HR Manager may assign or reassign to anyone; a recruiter keeps an existing owner or becomes the owner.
+      // Only a Manager may assign or reassign to anyone; a recruiter keeps an existing owner or becomes the owner.
       let recruiterId: string | null = cand.assigned_recruiter_id ? String(cand.assigned_recruiter_id) : null;
       if (role === 'hr_manager') {
         if (requestedRecruiter) recruiterId = requestedRecruiter;
       } else {
         if (requestedRecruiter && requestedRecruiter !== req.auth!.userId) {
-          throw new HttpError(403, 'Only an HR Manager can assign a candidate to another recruiter.');
+          throw new HttpError(403, 'Only a Manager can assign a candidate to another recruiter.');
         }
         recruiterId = recruiterId ?? req.auth!.userId;
       }

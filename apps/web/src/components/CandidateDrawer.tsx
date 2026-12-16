@@ -69,7 +69,7 @@ export function CandidateDrawer({ candidate, onClose }: { candidate: Candidate; 
       const body = {
         client_id: mapClientId,
         job_order_id: mapJobId || undefined,
-        // Only an HR Manager may choose the owner; the server enforces this too.
+        // Only a Manager may choose the owner; the server enforces this too.
         assigned_recruiter_id: permissions.canAssignRecruiter ? mapRecruiterId || undefined : undefined,
         status: mapStatus,
       };
@@ -236,7 +236,7 @@ export function CandidateDrawer({ candidate, onClose }: { candidate: Candidate; 
               {recruiters.map((m) => <option key={m.id} value={m.id}>{m.full_name}</option>)}
             </select>
           ) : (
-            <p id="map-recruiter" className="text-sm"><Badge tone="slate">{assignedRecruiter?.full_name ?? 'Unassigned'}</Badge> <span className="text-xs text-muted">Only an HR Manager can change the recruiter.</span></p>
+            <p id="map-recruiter" className="text-sm"><Badge tone="slate">{assignedRecruiter?.full_name ?? 'Unassigned'}</Badge> <span className="text-xs text-muted">Only a Manager can change the recruiter.</span></p>
           )}
 
           <label htmlFor="map-status" className="text-xs text-muted">Candidate Status</label>

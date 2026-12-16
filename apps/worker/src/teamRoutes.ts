@@ -62,7 +62,7 @@ export function registerAuthRoutes(app: Express, supabase: SupabaseClient | null
   const fail = (res: Response, e: unknown, status = 500) =>
     res.status(status).json({ error: e instanceof Error ? e.message : 'Request failed' });
 
-  /** Public self-serve onboarding: new organization + its first HR Admin. */
+  /** Public self-serve onboarding: new organization + its first Admin. */
   app.post('/api/auth/register-workspace', async (req: Request, res: Response) => {
     if (!supabase) return noDb(res);
     const agencyName = str(req.body?.agencyName);

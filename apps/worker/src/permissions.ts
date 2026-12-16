@@ -4,10 +4,15 @@ export type AppRole = 'hr_admin' | 'hr_manager' | 'recruiter';
 export const APP_ROLES: AppRole[] = ['hr_admin', 'hr_manager', 'recruiter'];
 
 export const ROLE_LABELS: Record<AppRole, string> = {
-  hr_admin: 'HR Admin',
-  hr_manager: 'HR Manager',
-  recruiter: 'Employee / Recruiter',
+  hr_admin: 'Admin',
+  hr_manager: 'Manager',
+  recruiter: 'Employee',
 };
+
+/** Display label for any stored role (legacy roles resolve to their tier). */
+export function getRoleLabel(role: string | null | undefined): string {
+  return ROLE_LABELS[normalizeRole(role)];
+}
 
 export const CANDIDATE_STATUSES = ['New', 'Screening', 'Shortlisted', 'Submitted to Client', 'Interviewing', 'Offered', 'Joined', 'Rejected'] as const;
 export type CandidateStatus = (typeof CANDIDATE_STATUSES)[number];
@@ -31,7 +36,7 @@ export function normalizeRole(role: string | null | undefined): AppRole {
 }
 
 export const DESIGNATION_PRESETS: Record<AppRole, string[]> = {
-  hr_admin: ['HR Admin', 'Agency Owner'],
+  hr_admin: ['Admin', 'Agency Owner'],
   hr_manager: ['Team Lead', 'HR Manager', 'Recruitment Manager', 'Delivery Manager', 'Account Director'],
   recruiter: ['Sr Recruiter', 'Associate Recruiter', 'Jr Recruiter', 'Trainer', 'Intern'],
 };
@@ -44,7 +49,7 @@ export function roleForDesignation(designation: string | null | undefined): AppR
   return null;
 }
 
-/** Talent Pool, Pipeline, Voice Screen and Tasks & EOD are for HR Manager / Recruiter only; HR Admin (and legacy admin roles) are excluded. */
+/** Talent Pool, Pipeline, Voice Screen and Tasks & EOD are for Manager / Employee only; Admin (and legacy admin roles) are excluded. */
 export function canAccessRecruitingWorkspace(rawRole: string | null | undefined): boolean {
   return normalizeRole(rawRole) !== 'hr_admin';
 }

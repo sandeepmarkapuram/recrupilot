@@ -78,7 +78,7 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited: (
           <label htmlFor="inv-role" className="mb-1 block text-xs text-muted">Permission Tier</label>
           <select id="inv-role" className={inputCls} value={role} onChange={(e) => setRole(e.target.value as MemberRole)}>
             {ASSIGNABLE.map((r) => (
-              <option key={r} value={r}>{r === 'hr_manager' ? 'HR Manager (Lead & Above)' : r === 'recruiter' ? 'Employee / Recruiter (Below Lead)' : ROLE_LABEL[r]}</option>
+              <option key={r} value={r}>{ROLE_LABEL[r]}</option>
             ))}
           </select>
         </div>
