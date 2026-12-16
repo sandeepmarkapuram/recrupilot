@@ -9,10 +9,27 @@ export const STAGES = [
 
 export type Stage = (typeof STAGES)[number];
 
+export type ClientStatus = 'active' | 'prospect' | 'inactive';
+
 export interface Client {
   id: string;
   name: string;
   industry?: string | null;
+  location?: string | null;
+  website?: string | null;
+  contact_name?: string | null;
+  contact_email?: string | null;
+  contact_phone?: string | null;
+  commission_terms?: string | null;
+  status?: ClientStatus;
+  notes?: string | null;
+}
+
+/** A client row from GET /api/clients, with its computed counts. */
+export interface ClientSummary extends Client {
+  status: ClientStatus;
+  open_job_orders: number;
+  mapped_candidates: number;
 }
 
 export interface JobOrder {
@@ -49,6 +66,9 @@ export interface Candidate {
   match_score?: number | null;
   match_reasoning?: string | null;
   match_job_order_id?: string | null;
+  client_id?: string | null;
+  assigned_recruiter_id?: string | null;
+  status?: string | null;
   created_at?: string;
 }
 

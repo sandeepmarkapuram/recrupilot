@@ -1,13 +1,18 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Briefcase, Building2, Download, ExternalLink, History, Loader2, MapPin, Mic, Sparkles, Target, UserPlus } from 'lucide-react';
-import { demoClients, demoJobOrders, demoSubmissions } from '../lib/demo';
+import { Briefcase, Building2, Download, ExternalLink, History, Loader2, MapPin, Mic, Sparkles, Target, UserCheck, UserPlus } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { apiJson } from '../lib/api';
+import { CANDIDATE_STATUSES } from '../lib/permissions';
+import { pushLocal } from '../lib/useTable';
+import { useTeam } from '../lib/useTeam';
+import { demoCandidates, demoClients, demoJobOrders, demoSubmissions } from '../lib/demo';
 import { timeAgo } from '../lib/format';
 import { toast } from '../lib/toast';
 import { downloadResume } from '../lib/resume';
 import { useTable } from '../lib/useTable';
 import type { Candidate, Client, ClientSubmission, JobOrder } from '../lib/types';
-import { Avatar, Badge, btnPrimary, Drawer, inputCls, MatchBadge, portalTone, stageTone } from './ui';
+import { Avatar, Badge, btnPrimary, Drawer, inputCls, MatchBadge, portalTone, stageTone, statusTone } from './ui';
 
 function Section({ icon: Icon, title, children }: { icon: typeof Sparkles; title: string; children: React.ReactNode }) {
   return (
@@ -26,6 +31,13 @@ export function CandidateDrawer({ candidate, onClose }: { candidate: Candidate; 
   const submissions = useTable<ClientSubmission>('client_submissions', demoSubmissions);
 
   const navigate = useNavigate();
+  const { permissions, isDemo } = useAuth();
+  const team = useTeam();
+  const [mapClientId, setMapClientId] = useState(candidate.client_id ?? '');
+  const [mapJobId, setMapJobId] = useState(candidate.match_job_order_id ?? '');
+  const [mapRecruiterId, setMapRecruiterId] = useState(candidate.assigned_recruiter_id ?? '');
+  const [mapStatus, setMapStatus] = useState(candidate.status ?? 'New');
+  const [mapSaving, setMapSaving] = useState(false);
   const [clientId, setClientId] = useState('');
   const [jobOrderId, setJobOrderId] = useState('');
   const [saving, setSaving] = useState(false);
@@ -43,6 +55,38 @@ export function CandidateDrawer({ candidate, onClose }: { candidate: Candidate; 
   );
   const openJobs = jobOrders.rows.filter((j) => j.client_id === clientId && j.status !== 'Closed');
   const alreadyAtClient = clientId !== '' && history.some((s) => s.client_id === clientId);
+
+  const recruiters = team.filter((m) => m.is_active);
+  const mappedClient = clients.rows.find((c) => c.id === candidate.client_id);
+  const assignedRecruiter = team.find((m) => m.id === candidate.assigned_recruiter_id);
+  const activeClients = clients.rows.filter((c) => (c.status ?? 'active') === 'active' || c.id === candidate.client_id);
+  const mapJobs = jobOrders.rows.filter((j) => j.client_id === mapClientId && j.status !== 'Closed');
+
+  const saveMapping = async () => {
+    if (!mapClientId) return;
+    setMapSaving(true);
+    try {
+      const body = {
+        client_id: mapClientId,
+        job_order_id: mapJobId || undefined,
+        // Only an HR Manager may choose the owner; the server enforces this too.
+        assigned_recruiter_id: permissions.canAssignRecruiter ? mapRecruiterId || undefined : undefined,
+        status: mapStatus,
+      };
+      if (isDemo) {
+        pushLocal('candidates', demoCandidates, { ...candidate, client_id: mapClientId, match_job_order_id: mapJobId || null, assigned_recruiter_id: mapRecruiterId || null, status: mapStatus });
+      } else {
+        const res = await apiJson<{ candidate: Candidate }>(`/api/candidates/${candidate.id}/map`, 'POST', body);
+        pushLocal('candidates', demoCandidates, { ...candidate, ...res.candidate });
+        setMapRecruiterId(res.candidate.assigned_recruiter_id ?? '');
+      }
+      toast(`${candidate.full_name} mapped to ${clientName(mapClientId)}.`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Mapping failed', 'error');
+    } finally {
+      setMapSaving(false);
+    }
+  };
 
   const assign = async () => {
     if (!clientId || alreadyAtClient) return;
@@ -161,6 +205,56 @@ export function CandidateDrawer({ candidate, onClose }: { candidate: Candidate; 
         )}
       </Section>
 
+      <Section icon={UserCheck} title="Client & Recruiter Mapping">
+        <div className="glass grid gap-2.5 p-3.5" data-testid="mapping-panel">
+          <div className="flex flex-wrap gap-1.5" data-testid="mapping-badges">
+            <Badge tone={mappedClient ? 'cyan' : 'slate'}><Building2 size={11} /> {mappedClient?.name ?? 'No client'}</Badge>
+            <Badge tone={assignedRecruiter ? 'violet' : 'slate'}><UserCheck size={11} /> {assignedRecruiter?.full_name ?? 'Unassigned'}</Badge>
+            <Badge tone={statusTone(candidate.status ?? 'New')}>{candidate.status ?? 'New'}</Badge>
+          </div>
+
+          <label htmlFor="map-client" className="text-xs text-muted">Map to Client</label>
+          <select id="map-client" className={inputCls} value={mapClientId} disabled={!permissions.canMapToClient} onChange={(e) => { setMapClientId(e.target.value); setMapJobId(''); }}>
+            <option value="">Select a client…</option>
+            {activeClients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+
+          {permissions.canMapToClient && mapClientId && (
+            <>
+              <label htmlFor="map-job" className="text-xs text-muted">Job order</label>
+              <select id="map-job" className={inputCls} value={mapJobId} onChange={(e) => setMapJobId(e.target.value)}>
+                <option value="">No specific job order</option>
+                {mapJobs.map((j) => <option key={j.id} value={j.id}>{j.title}{j.location ? ` · ${j.location}` : ''}</option>)}
+              </select>
+            </>
+          )}
+
+          <label htmlFor="map-recruiter" className="text-xs text-muted">Assign to Recruiter</label>
+          {permissions.canAssignRecruiter ? (
+            <select id="map-recruiter" className={inputCls} value={mapRecruiterId} onChange={(e) => setMapRecruiterId(e.target.value)}>
+              <option value="">Unassigned</option>
+              {recruiters.map((m) => <option key={m.id} value={m.id}>{m.full_name}</option>)}
+            </select>
+          ) : (
+            <p id="map-recruiter" className="text-sm"><Badge tone="slate">{assignedRecruiter?.full_name ?? 'Unassigned'}</Badge> <span className="text-xs text-muted">Only an HR Manager can change the recruiter.</span></p>
+          )}
+
+          <label htmlFor="map-status" className="text-xs text-muted">Candidate Status</label>
+          <select id="map-status" className={inputCls} value={mapStatus} disabled={!permissions.canChangeStatus} onChange={(e) => setMapStatus(e.target.value)}>
+            {CANDIDATE_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+
+          {permissions.canMapToClient ? (
+            <button className={`${btnPrimary} mt-1`} disabled={!mapClientId || mapSaving} onClick={() => void saveMapping()}>
+              {mapSaving ? 'Saving…' : 'Save mapping'}
+            </button>
+          ) : (
+            <p className="text-xs text-muted">Your role can view mapping but not change it.</p>
+          )}
+        </div>
+      </Section>
+
+      {permissions.canMapToClient && (
       <Section icon={UserPlus} title="Assign to client & job order">
         <div className="glass grid gap-2.5 p-3.5">
           <label htmlFor="drawer-client" className="text-xs text-muted">Client</label>
@@ -206,6 +300,7 @@ export function CandidateDrawer({ candidate, onClose }: { candidate: Candidate; 
           </button>
         </div>
       </Section>
+      )}
 
       <Section icon={History} title={`Submission history (${history.length})`}>
         {history.length === 0 ? (

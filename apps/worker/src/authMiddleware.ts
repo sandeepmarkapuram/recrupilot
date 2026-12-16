@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { permissionsFor, type Permissions } from './permissions.js';
 
 export interface AuthContext {
   userId: string;
@@ -17,8 +18,6 @@ declare global {
     }
   }
 }
-
-export const ADMIN_ROLES = ['org_admin', 'admin', 'super_admin'];
 
 /** Verifies the Bearer JWT, loads the caller's team_members row and attaches `req.auth`. */
 export function requireAuth(supabase: SupabaseClient | null) {
@@ -66,11 +65,13 @@ export function requireAuth(supabase: SupabaseClient | null) {
   };
 }
 
-/** Use after requireAuth: only org admins (or super admins) pass. */
-export function requireAdmin(req: Request, res: Response, next: NextFunction) {
-  if (!req.auth || !(ADMIN_ROLES.includes(req.auth.role) || req.auth.isSuperAdmin)) {
-    res.status(403).json({ error: 'Admin access required.' });
-    return;
-  }
-  next();
+/** Use after requireAuth: only callers whose role grants the capability pass (others get 403). */
+export function requireCapability(cap: Exclude<keyof Permissions, 'role'>) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!req.auth || !permissionsFor(req.auth.role)[cap]) {
+      res.status(403).json({ error: 'Your role does not allow this action.' });
+      return;
+    }
+    next();
+  };
 }

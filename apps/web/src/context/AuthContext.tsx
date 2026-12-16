@@ -4,8 +4,9 @@ import { supabase } from '../lib/supabase';
 import { apiFetch, apiJson } from '../lib/api';
 import { setTenantOrgId } from '../lib/tenant';
 import { resetStores } from '../lib/useTable';
+import { permissionsFor, ROLE_LABELS, type Permissions } from '../lib/permissions';
 
-export type MemberRole = 'super_admin' | 'admin' | 'org_admin' | 'team_lead' | 'recruiter';
+export type MemberRole = 'super_admin' | 'admin' | 'org_admin' | 'hr_admin' | 'hr_manager' | 'team_lead' | 'recruiter';
 
 export interface Profile {
   id: string;
@@ -21,9 +22,11 @@ export interface Profile {
 export const ROLE_LABEL: Record<MemberRole, string> = {
   super_admin: 'Super Admin',
   admin: 'Admin',
-  org_admin: 'Org Admin',
-  team_lead: 'Team Lead',
-  recruiter: 'Recruiter',
+  org_admin: 'HR Admin',
+  hr_admin: ROLE_LABELS.hr_admin,
+  hr_manager: ROLE_LABELS.hr_manager,
+  team_lead: ROLE_LABELS.hr_manager,
+  recruiter: ROLE_LABELS.recruiter,
 };
 
 interface AuthState {
@@ -34,6 +37,7 @@ interface AuthState {
   profile: Profile | null;
   organizationName: string;
   isAdmin: boolean;
+  permissions: Permissions;
   /** Set when the signed-in user has no usable team profile (or is deactivated). */
   accessError: string | null;
   signIn: (email: string, password: string) => Promise<void>;
@@ -47,7 +51,7 @@ const DEMO_PROFILE: Profile = {
   organization_id: 'demo',
   email: 'demo@recrupilot.local',
   full_name: 'Demo User',
-  role: 'org_admin',
+  role: 'hr_manager',
   is_active: true,
   is_super_admin: false,
   must_reset_password: false,
@@ -153,7 +157,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       session,
       profile,
       organizationName,
-      isAdmin: profile ? ['org_admin', 'admin', 'super_admin'].includes(profile.role) || profile.is_super_admin : false,
+      isAdmin: profile ? permissionsFor(profile.role).role === 'hr_admin' : false,
+      permissions: permissionsFor(profile?.role),
       accessError,
       signIn,
       registerWorkspace,

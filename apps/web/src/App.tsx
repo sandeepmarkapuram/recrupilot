@@ -12,6 +12,7 @@ import { toast } from './lib/toast';
 import { useTable, useTableChanges, type RealtimeEvent } from './lib/useTable';
 import type { Candidate, ClientSubmission } from './lib/types';
 import Candidates from './pages/Candidates';
+import Clients from './pages/Clients';
 import Pipeline from './pages/Pipeline';
 import Team from './pages/Team';
 import VoiceScreen from './pages/VoiceScreen';
@@ -78,6 +79,7 @@ export default function App() {
           <Route element={<ProtectedLayout />}>
             <Route path="/" element={<Navigate to="/candidates" replace />} />
             <Route path="/candidates" element={<Candidates />} />
+            <Route path="/clients" element={<Clients />} />
             <Route path="/pipeline" element={<Pipeline />} />
             <Route path="/voice-screen" element={<VoiceScreen />} />
             <Route path="/screening" element={<Navigate to="/voice-screen" replace />} />

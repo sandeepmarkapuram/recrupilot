@@ -34,6 +34,10 @@ export const stageTone: Record<Stage, Tone> = {
   Hired: 'emerald',
 };
 
+/** Badge colour for a candidate status. */
+export const statusTone = (status: string): Tone =>
+  ({ Screening: 'cyan', Shortlisted: 'indigo', 'Submitted to Client': 'indigo', Interviewing: 'violet', Offered: 'amber', Joined: 'emerald', Rejected: 'rose' } as Record<string, Tone>)[status] ?? 'slate';
+
 const portalTones: Record<string, Tone> = { LinkedIn: 'indigo', GitHub: 'violet', 'Stack Overflow': 'amber', Naukri: 'cyan', Indeed: 'emerald', 'Resume Upload': 'rose' };
 export const portalTone = (p: string): Tone => portalTones[p] ?? 'slate';
 

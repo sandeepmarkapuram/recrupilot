@@ -1,0 +1,55 @@
+/** Role normalisation and capability flags. Keep in sync with apps/web/src/lib/permissions.ts. */
+export type AppRole = 'hr_admin' | 'hr_manager' | 'recruiter';
+
+export const APP_ROLES: AppRole[] = ['hr_admin', 'hr_manager', 'recruiter'];
+
+export const ROLE_LABELS: Record<AppRole, string> = {
+  hr_admin: 'HR Admin',
+  hr_manager: 'HR Manager',
+  recruiter: 'Employee / Recruiter',
+};
+
+export const CANDIDATE_STATUSES = ['New', 'Screening', 'Shortlisted', 'Submitted to Client', 'Interviewing', 'Offered', 'Joined', 'Rejected'] as const;
+export type CandidateStatus = (typeof CANDIDATE_STATUSES)[number];
+
+/** Maps any stored role (including legacy ones) to one of the three app roles. */
+export function normalizeRole(role: string | null | undefined): AppRole {
+  switch (role) {
+    case 'super_admin':
+    case 'org_admin':
+    case 'admin':
+    case 'hr_admin':
+      return 'hr_admin';
+    case 'hr_manager':
+    case 'team_lead':
+      return 'hr_manager';
+    default:
+      return 'recruiter';
+  }
+}
+
+export interface Permissions {
+  role: AppRole;
+  canManageEmployees: boolean;
+  canManageClients: boolean;
+  canAddCandidates: boolean;
+  canMapToClient: boolean;
+  canAssignRecruiter: boolean;
+  canChangeStatus: boolean;
+}
+
+/** `rawRole` is the stored role; a literal `super_admin` role also gets candidate-adding rights (for testing). */
+export function permissionsFor(rawRole: string | null | undefined): Permissions {
+  const role = normalizeRole(rawRole);
+  const manager = role === 'hr_manager';
+  const recruiter = role === 'recruiter';
+  return {
+    role,
+    canManageEmployees: role === 'hr_admin' || manager,
+    canManageClients: role === 'hr_admin' || manager,
+    canAddCandidates: manager || recruiter || rawRole === 'super_admin',
+    canMapToClient: manager || recruiter,
+    canAssignRecruiter: manager,
+    canChangeStatus: manager || recruiter,
+  };
+}

@@ -1,13 +1,15 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Briefcase, Download, ExternalLink, Loader2, LayoutGrid, MapPin, Rows3, Search, Sparkles, UploadCloud, Users } from 'lucide-react';
-import { demoCandidates, demoSubmissions } from '../lib/demo';
+import { Briefcase, Building2, Download, ExternalLink, Loader2, LayoutGrid, MapPin, Rows3, Search, Sparkles, UploadCloud, UserCheck, Users } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { demoCandidates, demoClients, demoSubmissions } from '../lib/demo';
+import { useTeam } from '../lib/useTeam';
 import { timeAgo } from '../lib/format';
 import { downloadResume } from '../lib/resume';
 import { useTable, useTableChanges, type RealtimeEvent } from '../lib/useTable';
-import type { Candidate, ClientSubmission } from '../lib/types';
+import type { Candidate, Client, ClientSubmission } from '../lib/types';
 import { CandidateDrawer } from '../components/CandidateDrawer';
 import { ResumeUploadModal } from '../components/ResumeUploadModal';
-import { Avatar, Badge, btnPrimary, DemoBanner, inputCls, MatchBadge, PageHeader, portalTone, Skeleton } from '../components/ui';
+import { Avatar, Badge, btnPrimary, DemoBanner, inputCls, MatchBadge, PageHeader, portalTone, Skeleton, statusTone } from '../components/ui';
 
 type View = 'cards' | 'table';
 
@@ -31,6 +33,9 @@ function ExperienceBadge({ years }: { years: number | null }) {
 export default function Candidates() {
   const candidates = useTable<Candidate>('candidates', demoCandidates);
   const submissions = useTable<ClientSubmission>('client_submissions', demoSubmissions);
+  const clients = useTable<Client>('clients', demoClients);
+  const team = useTeam();
+  const { permissions } = useAuth();
 
   const [query, setQuery] = useState('');
   const [portal, setPortal] = useState('All');
@@ -73,6 +78,8 @@ export default function Candidates() {
     };
   }, [candidates.rows, submissions.rows]);
 
+  const clientName = (c: Candidate) => clients.rows.find((cl) => cl.id === c.client_id)?.name;
+  const recruiterName = (c: Candidate) => team.find((m) => m.id === c.assigned_recruiter_id)?.full_name;
   const pipelineCount = (id: string) => submissions.rows.filter((s) => s.candidate_id === id).length;
   const open = candidates.rows.find((c) => c.id === openId) ?? null;
   const rowProps = (c: Candidate) => ({
@@ -94,9 +101,11 @@ export default function Candidates() {
         title="Talent Pool & Multi-Site Sourcing"
         subtitle={`${filtered.length} of ${candidates.rows.length} candidates · click any candidate for the full profile`}
         actions={
-          <button className={btnPrimary} onClick={() => setUploading(true)}>
-            <UploadCloud size={15} /> Upload Resume (PDF)
-          </button>
+          permissions.canAddCandidates ? (
+            <button className={btnPrimary} onClick={() => setUploading(true)}>
+              <UploadCloud size={15} /> Upload Resume (PDF)
+            </button>
+          ) : undefined
         }
       />
       <DemoBanner isDemo={candidates.isDemo} error={candidates.error} />
@@ -250,6 +259,14 @@ export default function Candidates() {
                 ))}
                 {(c.skills?.length ?? 0) > 6 && <span className="px-1 text-[11px] text-muted">+{c.skills.length - 6}</span>}
               </div>
+
+              {(clientName(c) || recruiterName(c) || (c.status && c.status !== 'New')) && (
+                <div className="mt-3 flex flex-wrap gap-1.5" data-testid="candidate-mapping-badges">
+                  {clientName(c) && <Badge tone="cyan"><Building2 size={11} /> {clientName(c)}</Badge>}
+                  {recruiterName(c) && <Badge tone="violet"><UserCheck size={11} /> {recruiterName(c)}</Badge>}
+                  {c.status && c.status !== 'New' && <Badge tone={statusTone(c.status)}>{c.status}</Badge>}
+                </div>
+              )}
 
               <div className="mt-auto flex items-center justify-between gap-2 pt-4 text-xs text-muted">
                 <div className="flex min-w-0 items-center gap-2">

@@ -4,9 +4,10 @@ import { ROLE_LABEL, useAuth, type MemberRole, type Profile } from '../context/A
 import { apiJson } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import { toast } from '../lib/toast';
+import { normalizeRole } from '../lib/permissions';
 import { Avatar, Badge, btnGhost, btnPrimary, inputCls, Modal } from './ui';
 
-const ASSIGNABLE: MemberRole[] = ['recruiter', 'team_lead', 'org_admin'];
+const ASSIGNABLE: MemberRole[] = ['hr_admin', 'hr_manager', 'recruiter'];
 
 interface Credentials {
   name: string;
@@ -61,7 +62,7 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited: (
   };
 
   return (
-    <Modal title="Invite Recruiter" onClose={onClose}>
+    <Modal title="Add Employee" onClose={onClose}>
       <form onSubmit={(e) => void submit(e)} className="grid gap-3">
         <div>
           <label htmlFor="inv-name" className="mb-1 block text-xs text-muted">Full Name</label>
@@ -74,14 +75,14 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited: (
         <div>
           <label htmlFor="inv-role" className="mb-1 block text-xs text-muted">Role</label>
           <select id="inv-role" className={inputCls} value={role} onChange={(e) => setRole(e.target.value as MemberRole)}>
-            <option value="recruiter">Recruiter</option>
-            <option value="team_lead">Team Lead</option>
-            <option value="org_admin">Org Admin</option>
+            {ASSIGNABLE.map((r) => (
+              <option key={r} value={r}>{ROLE_LABEL[r]}</option>
+            ))}
           </select>
         </div>
         {error && <p role="alert" className="rounded-lg border border-rose-400/25 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">{error}</p>}
         <button type="submit" className={btnPrimary} disabled={busy}>
-          {busy ? 'Sending…' : 'Send invite'}
+          {busy ? 'Adding…' : 'Add employee'}
         </button>
       </form>
     </Modal>
@@ -89,7 +90,8 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited: (
 }
 
 export function TeamMembers() {
-  const { profile, isAdmin, isDemo } = useAuth();
+  const { profile, permissions, isDemo } = useAuth();
+  const canManage = permissions.canManageEmployees;
   const [members, setMembers] = useState<Profile[]>(profile && isDemo ? [profile] : []);
   const [loading, setLoading] = useState(!isDemo);
   const [error, setError] = useState<string | null>(null);
@@ -142,9 +144,9 @@ export function TeamMembers() {
     <div>
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-sm font-semibold">Team directory</h2>
-        {isAdmin && !isDemo && (
+        {canManage && !isDemo && (
           <button className={btnPrimary} onClick={() => setInviting(true)}>
-            <UserPlus size={14} /> Invite Recruiter
+            <UserPlus size={14} /> Add Employee
           </button>
         )}
       </div>
@@ -186,16 +188,15 @@ export function TeamMembers() {
               <div className="flex flex-wrap items-center gap-2">
                 {m.must_reset_password && <Badge tone="amber">Temp password</Badge>}
                 <Badge tone={m.is_active ? 'emerald' : 'rose'}>{m.is_active ? 'Active' : 'Deactivated'}</Badge>
-                {isAdmin && !isDemo && !self ? (
+                {canManage && !isDemo && !self ? (
                   <>
                     <select
                       aria-label={`Role for ${m.full_name}`}
                       className={`${inputCls} !w-auto !py-1`}
-                      value={ASSIGNABLE.includes(m.role) ? m.role : ''}
+                      value={normalizeRole(m.role)}
                       disabled={busy}
                       onChange={(e) => void patch(m, { role: e.target.value as MemberRole })}
                     >
-                      {!ASSIGNABLE.includes(m.role) && <option value="">{ROLE_LABEL[m.role]}</option>}
                       {ASSIGNABLE.map((r) => (
                         <option key={r} value={r}>{ROLE_LABEL[r]}</option>
                       ))}

@@ -1,9 +1,10 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { requireAdmin, requireAuth } from './authMiddleware.js';
+import { requireAuth, requireCapability } from './authMiddleware.js';
+import { APP_ROLES, normalizeRole } from './permissions.js';
 
-const INVITE_ROLES = ['org_admin', 'team_lead', 'recruiter'];
+const INVITE_ROLES: string[] = APP_ROLES;
 const ALNUM = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -56,11 +57,12 @@ const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 
 export function registerAuthRoutes(app: Express, supabase: SupabaseClient | null) {
   const auth = requireAuth(supabase);
+  const manageEmployees = requireCapability('canManageEmployees');
   const noDb = (res: Response) => res.status(503).json({ error: 'Auth needs Supabase credentials in apps/worker/.env.' });
   const fail = (res: Response, e: unknown, status = 500) =>
     res.status(status).json({ error: e instanceof Error ? e.message : 'Request failed' });
 
-  /** Public self-serve onboarding: new organization + its first Org Admin. */
+  /** Public self-serve onboarding: new organization + its first HR Admin. */
   app.post('/api/auth/register-workspace', async (req: Request, res: Response) => {
     if (!supabase) return noDb(res);
     const agencyName = str(req.body?.agencyName);
@@ -97,7 +99,7 @@ export function registerAuthRoutes(app: Express, supabase: SupabaseClient | null
         organization_id: orgId,
         email,
         full_name: fullName,
-        role: 'org_admin',
+        role: 'hr_admin',
         must_reset_password: false,
         is_active: true,
         is_super_admin: (count ?? 0) === 0,
@@ -136,7 +138,7 @@ export function registerAuthRoutes(app: Express, supabase: SupabaseClient | null
     return String(data?.name ?? 'your agency');
   };
 
-  app.post('/api/team/invite', auth, requireAdmin, async (req: Request, res: Response) => {
+  app.post('/api/team/invite', auth, manageEmployees, async (req: Request, res: Response) => {
     const fullName = str(req.body?.fullName);
     const email = str(req.body?.email).toLowerCase();
     const role = str(req.body?.role) || 'recruiter';
@@ -186,7 +188,7 @@ export function registerAuthRoutes(app: Express, supabase: SupabaseClient | null
     return data as Record<string, unknown>;
   };
 
-  app.patch('/api/team/:id', auth, requireAdmin, async (req: Request, res: Response) => {
+  app.patch('/api/team/:id', auth, manageEmployees, async (req: Request, res: Response) => {
     const patch: Record<string, unknown> = {};
     if (req.body?.role !== undefined) {
       const role = str(req.body.role);
@@ -207,8 +209,8 @@ export function registerAuthRoutes(app: Express, supabase: SupabaseClient | null
       res.status(400).json({ error: 'Nothing to update: send "role" and/or "is_active".' });
       return;
     }
-    if (String(req.params.id) === req.auth!.userId && (patch.is_active === false || (patch.role !== undefined && patch.role !== 'org_admin'))) {
-      res.status(400).json({ error: "You can't deactivate or demote your own account." });
+    if (String(req.params.id) === req.auth!.userId && (patch.is_active === false || (patch.role !== undefined && patch.role !== normalizeRole(req.auth!.role)))) {
+      res.status(400).json({ error: "You can't deactivate or change the role of your own account." });
       return;
     }
     try {
@@ -227,7 +229,7 @@ export function registerAuthRoutes(app: Express, supabase: SupabaseClient | null
     }
   });
 
-  app.post('/api/team/:id/reset-temp-password', auth, requireAdmin, async (req: Request, res: Response) => {
+  app.post('/api/team/:id/reset-temp-password', auth, manageEmployees, async (req: Request, res: Response) => {
     try {
       const m = await ownMember(req, res);
       if (!m) return;

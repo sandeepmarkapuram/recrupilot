@@ -8,6 +8,7 @@ import { gradeScreening, saveSession, ScreeningError, transcribeAudio, type QaPa
 import { groqChatCompletion, groqTranscribeAudio } from './groq.js';
 import { requireAuth } from './authMiddleware.js';
 import { registerAuthRoutes } from './teamRoutes.js';
+import { registerClientRoutes } from './clientRoutes.js';
 import { runPlaywrightSourcing, type SourcingRequest } from './sourcer.js';
 
 /** Treats empty values and `YOUR_…` placeholders as unset. */
@@ -177,6 +178,7 @@ async function storeResumePdf(sb: SupabaseClient, organizationId: string, fileNa
 
 const auth = requireAuth(supabase);
 registerAuthRoutes(app, supabase);
+registerClientRoutes(app, supabase);
 
 app.get('/health', (_req: Request, res: Response) => {
   res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() });
