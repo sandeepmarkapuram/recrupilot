@@ -138,6 +138,84 @@ export function registerAuthRoutes(app: Express, supabase: SupabaseClient | null
     return String(data?.name ?? 'your agency');
   };
 
+  const TEAM_COLS = 'id, full_name, email, role, designation, phone, location, bio, is_active, created_at';
+
+  /** Directory: every member of the caller's organization. */
+  app.get('/api/team', auth, async (req: Request, res: Response) => {
+    try {
+      const { data, error } = await supabase!
+        .from('team_members')
+        .select(TEAM_COLS)
+        .eq('organization_id', req.auth!.organizationId)
+        .order('created_at', { ascending: true });
+      if (error) throw new Error(error.message);
+      res.json({ members: data ?? [] });
+    } catch (e) {
+      fail(res, e);
+    }
+  });
+
+  /** Self-service profile update: only the safe fields, plus an optional password change. */
+  app.patch('/api/profile/me', auth, async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const forbidden = ['role', 'designation', 'organization_id', 'is_active'].filter((k) => body[k] !== undefined);
+    if (forbidden.length) {
+      res.status(403).json({ error: `You can't change ${forbidden.join(', ')} yourself.` });
+      return;
+    }
+    const patch: Record<string, unknown> = {};
+    if (body.full_name !== undefined) {
+      const n = str(body.full_name);
+      if (!n) {
+        res.status(400).json({ error: 'Full name cannot be empty.' });
+        return;
+      }
+      patch.full_name = n.slice(0, 120);
+    }
+    if (body.phone !== undefined) patch.phone = str(body.phone).slice(0, 40) || null;
+    if (body.location !== undefined) patch.location = str(body.location).slice(0, 120) || null;
+    if (body.bio !== undefined) patch.bio = str(body.bio).slice(0, 1000) || null;
+
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+    const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    if (newPassword) {
+      if (newPassword.length < 8) {
+        res.status(400).json({ error: 'Password must be at least 8 characters.' });
+        return;
+      }
+      if (!currentPassword) {
+        res.status(400).json({ error: 'Enter your current password to set a new one.' });
+        return;
+      }
+    }
+    if (!Object.keys(patch).length && !newPassword) {
+      res.status(400).json({ error: 'Nothing to update.' });
+      return;
+    }
+    try {
+      if (newPassword) {
+        // Verify the current password on a throwaway client so the shared service client keeps no session.
+        const { createClient } = await import('@supabase/supabase-js');
+        const verifier = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
+        const { error: pwErr } = await verifier.auth.signInWithPassword({ email: req.auth!.email, password: currentPassword });
+        if (pwErr) {
+          res.status(400).json({ error: 'Current password is incorrect.' });
+          return;
+        }
+        const { error: updErr } = await supabase!.auth.admin.updateUserById(req.auth!.userId, { password: newPassword });
+        if (updErr) throw new Error(updErr.message);
+        patch.must_reset_password = false;
+      }
+      const { data, error } = await supabase!.from('team_members').update(patch).eq('id', req.auth!.userId).select('*').single();
+      if (error) throw new Error(error.message);
+      res.json({ member: data, passwordChanged: Boolean(newPassword) });
+    } catch (e) {
+      fail(res, e);
+    }
+  });
+
   app.post('/api/team/invite', auth, manageEmployees, async (req: Request, res: Response) => {
     const fullName = str(req.body?.fullName);
     const email = str(req.body?.email).toLowerCase();
@@ -159,7 +237,7 @@ export function registerAuthRoutes(app: Express, supabase: SupabaseClient | null
       }
       const { data: member, error: memErr } = await supabase!
         .from('team_members')
-        .insert({ id: created.user.id, organization_id: req.auth!.organizationId, email, full_name: fullName, role, must_reset_password: true, is_active: true })
+        .insert({ id: created.user.id, organization_id: req.auth!.organizationId, email, full_name: fullName, role, designation: str(req.body?.designation) || null, must_reset_password: true, is_active: true })
         .select()
         .single();
       if (memErr) {
@@ -198,6 +276,7 @@ export function registerAuthRoutes(app: Express, supabase: SupabaseClient | null
       }
       patch.role = role;
     }
+    if (req.body?.designation !== undefined) patch.designation = str(req.body.designation).slice(0, 80) || null;
     if (req.body?.is_active !== undefined) {
       if (typeof req.body.is_active !== 'boolean') {
         res.status(400).json({ error: 'is_active must be a boolean.' });
@@ -206,7 +285,7 @@ export function registerAuthRoutes(app: Express, supabase: SupabaseClient | null
       patch.is_active = req.body.is_active;
     }
     if (!Object.keys(patch).length) {
-      res.status(400).json({ error: 'Nothing to update: send "role" and/or "is_active".' });
+      res.status(400).json({ error: 'Nothing to update: send "role", "designation" and/or "is_active".' });
       return;
     }
     if (String(req.params.id) === req.auth!.userId && (patch.is_active === false || (patch.role !== undefined && patch.role !== normalizeRole(req.auth!.role)))) {

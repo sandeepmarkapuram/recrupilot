@@ -168,6 +168,10 @@ create table if not exists team_members (
   is_active boolean not null default true,
   is_super_admin boolean not null default false,
   must_reset_password boolean not null default false,
+  designation text,
+  phone text,
+  location text,
+  bio text,
   created_at timestamptz not null default now()
 );
 create index if not exists team_members_org_idx on team_members (organization_id);

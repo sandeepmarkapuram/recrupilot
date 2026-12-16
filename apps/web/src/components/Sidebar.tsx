@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
-import { Building2, ClipboardCheck, Columns3, LogOut, Mic, Moon, Plane, Sun, Users } from 'lucide-react';
+import { Building2, ClipboardCheck, Columns3, LogOut, Mic, Moon, Plane, Sun, UserCircle, Users } from 'lucide-react';
 import { ROLE_LABEL, useAuth } from '../context/AuthContext';
 import { Avatar, Badge } from './ui';
 import { useRealtimeStatus } from '../lib/useTable';
@@ -11,6 +11,7 @@ const links = [
   { to: '/clients', label: 'Clients', icon: Building2 },
   { to: '/voice-screen', label: 'Voice Screen', icon: Mic },
   { to: '/team', label: 'Team & EOD', icon: ClipboardCheck },
+  { to: '/profile', label: 'My Profile', icon: UserCircle },
 ];
 
 const liveStyles = {
@@ -85,14 +86,14 @@ export function Sidebar() {
 
       {profile && (
         <div className="mt-2 border-t border-line pt-3">
-          <div className="flex items-center justify-center gap-2.5 px-1 md:justify-start" title={`${profile.full_name} · ${organizationName}`}>
+          <NavLink to="/profile" className="flex items-center justify-center gap-2.5 rounded-lg px-1 py-1 transition hover:bg-white/5 md:justify-start" title={`My Profile · ${profile.full_name} · ${organizationName}`}>
             <Avatar name={profile.full_name} size={32} />
             <div className="hidden min-w-0 md:block">
               <p className="truncate text-[11px] text-muted" data-testid="org-name">{organizationName}</p>
               <p className="truncate text-sm font-medium">{profile.full_name}</p>
               <Badge tone="indigo" className="mt-1">{ROLE_LABEL[profile.role] ?? profile.role}</Badge>
             </div>
-          </div>
+          </NavLink>
           {!isDemo && (
             <button
               onClick={() => void signOut()}

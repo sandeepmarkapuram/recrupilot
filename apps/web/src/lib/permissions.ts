@@ -32,6 +32,8 @@ export interface Permissions {
   role: AppRole;
   canManageEmployees: boolean;
   canManageClients: boolean;
+  canAccessTasksAndEod: boolean;
+  canAssignTasks: boolean;
   canAddCandidates: boolean;
   canMapToClient: boolean;
   canAssignRecruiter: boolean;
@@ -45,8 +47,10 @@ export function permissionsFor(rawRole: string | null | undefined): Permissions 
   const recruiter = role === 'recruiter';
   return {
     role,
-    canManageEmployees: role === 'hr_admin' || manager,
+    canManageEmployees: role === 'hr_admin',
     canManageClients: role === 'hr_admin' || manager,
+    canAccessTasksAndEod: manager || recruiter,
+    canAssignTasks: manager,
     canAddCandidates: manager || recruiter || rawRole === 'super_admin',
     canMapToClient: manager || recruiter,
     canAssignRecruiter: manager,

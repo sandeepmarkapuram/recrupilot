@@ -39,6 +39,7 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited: (
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<MemberRole>('recruiter');
+  const [designation, setDesignation] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,6 +52,7 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited: (
         fullName: fullName.trim(),
         email: email.trim(),
         role,
+        designation: designation.trim(),
       });
       onInvited({ name: res.member.full_name, email: res.member.email, tempPassword: res.tempPassword, emailSent: res.emailSent });
       onClose();
@@ -80,6 +82,10 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited: (
             ))}
           </select>
         </div>
+        <div>
+          <label htmlFor="inv-desig" className="mb-1 block text-xs text-muted">Designation</label>
+          <input id="inv-desig" className={inputCls} placeholder="e.g. Senior Recruiter" value={designation} onChange={(e) => setDesignation(e.target.value)} />
+        </div>
         {error && <p role="alert" className="rounded-lg border border-rose-400/25 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">{error}</p>}
         <button type="submit" className={btnPrimary} disabled={busy}>
           {busy ? 'Adding…' : 'Add employee'}
@@ -101,11 +107,12 @@ export function TeamMembers() {
 
   const load = useCallback(async () => {
     if (!supabase) return;
-    const { data, error: err } = await supabase.from('team_members').select('*').order('created_at', { ascending: true });
-    if (err) setError(err.message);
-    else {
+    try {
+      const res = await apiJson<{ members: Profile[] }>('/api/team', 'GET');
       setError(null);
-      setMembers((data ?? []) as Profile[]);
+      setMembers(res.members);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Load failed');
     }
     setLoading(false);
   }, []);
@@ -114,7 +121,7 @@ export function TeamMembers() {
     void load();
   }, [load]);
 
-  const patch = async (m: Profile, body: { role?: MemberRole; is_active?: boolean }) => {
+  const patch = async (m: Profile, body: { role?: MemberRole; is_active?: boolean; designation?: string }) => {
     setBusyId(m.id);
     try {
       await apiJson(`/api/team/${m.id}`, 'PATCH', body);
@@ -179,37 +186,52 @@ export function TeamMembers() {
           return (
             <li key={m.id} data-testid="member-item" className="glass flex flex-wrap items-center gap-3 p-3.5">
               <Avatar name={m.full_name} />
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 basis-56">
                 <p className="truncate text-sm font-medium">
                   {m.full_name} {self && <span className="text-xs text-muted">(you)</span>}
                 </p>
                 <p className="truncate text-xs text-muted">{m.email}</p>
+                <p className="truncate text-xs text-muted">{[m.phone, m.location].filter(Boolean).join(' · ') || 'No phone or location added'}</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {m.must_reset_password && <Badge tone="amber">Temp password</Badge>}
-                <Badge tone={m.is_active ? 'emerald' : 'rose'}>{m.is_active ? 'Active' : 'Deactivated'}</Badge>
-                {canManage && !isDemo && !self ? (
+                {m.designation && <Badge tone="violet">{m.designation}</Badge>}
+                <Badge tone="indigo">{ROLE_LABEL[m.role] ?? m.role}</Badge>
+                {m.must_reset_password && canManage && <Badge tone="amber">Temp password</Badge>}
+                <Badge tone={m.is_active ? 'emerald' : 'rose'}>{m.is_active ? 'Active' : 'Inactive'}</Badge>
+                {canManage && !isDemo && (
                   <>
-                    <select
-                      aria-label={`Role for ${m.full_name}`}
-                      className={`${inputCls} !w-auto !py-1`}
-                      value={normalizeRole(m.role)}
+                    <input
+                      aria-label={`Designation for ${m.full_name}`}
+                      className={`${inputCls} !w-36 !py-1`}
+                      placeholder="Designation"
+                      defaultValue={m.designation ?? ''}
                       disabled={busy}
-                      onChange={(e) => void patch(m, { role: e.target.value as MemberRole })}
-                    >
-                      {ASSIGNABLE.map((r) => (
-                        <option key={r} value={r}>{ROLE_LABEL[r]}</option>
-                      ))}
-                    </select>
-                    <button className={btnGhost} disabled={busy} onClick={() => void patch(m, { is_active: !m.is_active })}>
-                      {m.is_active ? 'Deactivate' : 'Activate'}
-                    </button>
-                    <button className={btnGhost} disabled={busy} onClick={() => void resetPassword(m)}>
-                      <KeyRound size={14} /> Reset Temp Password
-                    </button>
+                      onBlur={(e) => {
+                        if (e.target.value.trim() !== (m.designation ?? '')) void patch(m, { designation: e.target.value.trim() });
+                      }}
+                    />
+                    {!self && (
+                      <>
+                        <select
+                          aria-label={`Role for ${m.full_name}`}
+                          className={`${inputCls} !w-auto !py-1`}
+                          value={normalizeRole(m.role)}
+                          disabled={busy}
+                          onChange={(e) => void patch(m, { role: e.target.value as MemberRole })}
+                        >
+                          {ASSIGNABLE.map((r) => (
+                            <option key={r} value={r}>{ROLE_LABEL[r]}</option>
+                          ))}
+                        </select>
+                        <button className={btnGhost} disabled={busy} onClick={() => void patch(m, { is_active: !m.is_active })}>
+                          {m.is_active ? 'Deactivate' : 'Activate'}
+                        </button>
+                        <button className={btnGhost} disabled={busy} onClick={() => void resetPassword(m)}>
+                          <KeyRound size={14} /> Reset Temp Password
+                        </button>
+                      </>
+                    )}
                   </>
-                ) : (
-                  <Badge tone="indigo">{ROLE_LABEL[m.role] ?? m.role}</Badge>
                 )}
               </div>
             </li>

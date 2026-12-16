@@ -17,6 +17,10 @@ export interface Profile {
   is_active: boolean;
   is_super_admin: boolean;
   must_reset_password: boolean;
+  designation?: string | null;
+  phone?: string | null;
+  location?: string | null;
+  bio?: string | null;
 }
 
 export const ROLE_LABEL: Record<MemberRole, string> = {
@@ -44,6 +48,8 @@ interface AuthState {
   registerWorkspace: (input: { agencyName: string; fullName: string; email: string; password: string }) => Promise<void>;
   completePasswordReset: (newPassword: string) => Promise<void>;
   signOut: () => Promise<void>;
+  /** Re-reads the signed-in user's profile row (after a profile edit). */
+  refreshProfile: () => Promise<void>;
 }
 
 const DEMO_PROFILE: Profile = {
@@ -145,6 +151,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [loadProfile],
   );
 
+  const refreshProfile = useCallback(async () => {
+    if (supabase && session) await loadProfile(session.user.id);
+  }, [loadProfile, session]);
+
   const signOut = useCallback(async () => {
     if (!supabase) return;
     await supabase.auth.signOut();
@@ -164,8 +174,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       registerWorkspace,
       completePasswordReset,
       signOut,
+      refreshProfile,
     }),
-    [loading, session, profile, organizationName, accessError, signIn, registerWorkspace, completePasswordReset, signOut],
+    [loading, session, profile, organizationName, accessError, signIn, registerWorkspace, completePasswordReset, signOut, refreshProfile],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
