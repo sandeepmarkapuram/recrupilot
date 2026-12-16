@@ -3,10 +3,8 @@
  * so retired model IDs never need to be hardcoded. `GROQ_MODEL` overrides chat model selection.
  */
 const BASE = 'https://api.groq.com/openai/v1';
-const CACHE_MS = 10 * 60 * 1000;
-const DEFAULT_CHAT_MODEL = 'llama-3.1-8b-instant';
-const FALLBACK_MODELS = ['llama-3.1-8b-instant', 'meta-llama/llama-4-scout-17b-16e-instruct'];
-const MAX_OUTPUT_TOKENS = 800; // stays under Groq's ~1,000 OTPM limit
+const CACHE_MS = 30 * 60 * 1000;
+const MAX_OUTPUT_TOKENS = 800; // stays under free-tier OTPM limits
 const WHISPER_PREFERENCES = ['whisper-large-v3-turbo', 'whisper-large-v3'];
 
 export class GroqError extends Error {
@@ -41,8 +39,24 @@ async function listModels(force = false): Promise<string[]> {
   return ids;
 }
 
-export async function resolveChatModel(): Promise<string> {
-  return process.env.GROQ_MODEL || DEFAULT_CHAT_MODEL;
+const EXCLUDED = /whisper|tts|guard|prompt-guard|orpheus|embed|vision-only/i;
+const AVOID = 'qwen/qwen3.8-27b';
+const PREFERRED = [/8b/i, /70b/i, /llama-4/i, /llama-3\.3/i, /gemma/i, /mixtral/i, /gpt-oss/i];
+
+const rank = (id: string) => {
+  const i = PREFERRED.findIndex((re) => re.test(id));
+  return i === -1 ? PREFERRED.length : i;
+};
+
+/** Ordered candidate chat models: explicit GROQ_MODEL first, then discovered active models by preference. */
+export async function resolveChatModels(): Promise<string[]> {
+  const ids = (await listModels()).filter((id) => !EXCLUDED.test(id));
+  let candidates = ids.filter((id) => id !== AVOID).sort((a, b) => rank(a) - rank(b));
+  if (!candidates.length && ids.includes(AVOID)) candidates = [AVOID];
+  const explicit = process.env.GROQ_MODEL?.trim();
+  if (explicit) candidates = [explicit, ...candidates.filter((m) => m !== explicit)];
+  if (!candidates.length) throw new GroqError('No active Groq chat models available');
+  return candidates;
 }
 
 export async function resolveWhisperModel(): Promise<string> {
@@ -59,31 +73,33 @@ export interface ChatOptions {
   json?: boolean;
 }
 
-/** Returns the assistant message content. Retries once with another model if the chosen one is not found. */
-export async function groqChatCompletion(opts: ChatOptions, attempt = 0, modelOverride?: string): Promise<string> {
-  const model = modelOverride ?? (await resolveChatModel());
-  const res = await fetch(`${BASE}/chat/completions`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey()}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model,
-      temperature: opts.temperature ?? 0,
-      max_tokens: MAX_OUTPUT_TOKENS,
-      ...(opts.json === false ? {} : { response_format: { type: 'json_object' } }),
-      messages: opts.messages,
-    }),
-  });
-  if (!res.ok) {
+/** Returns the assistant message content. Falls through candidate models on 404 or 429. */
+export async function groqChatCompletion(opts: ChatOptions): Promise<string> {
+  const models = await resolveChatModels();
+  let lastErr = '';
+  for (const model of models) {
+    const res = await fetch(`${BASE}/chat/completions`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey()}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        temperature: opts.temperature ?? 0,
+        max_tokens: MAX_OUTPUT_TOKENS,
+        ...(opts.json === false ? {} : { response_format: { type: 'json_object' } }),
+        messages: opts.messages,
+      }),
+    });
+    if (res.ok) {
+      const body = (await res.json()) as { choices: { message: { content: string } }[] };
+      console.log(`Groq chat succeeded with model ${model}`);
+      return body.choices[0].message.content;
+    }
     const errBody = await res.text();
     console.error(`Groq chat error ${res.status} (model ${model}):`, errBody);
-    if (res.status === 429 && attempt < FALLBACK_MODELS.length) {
-      const next = FALLBACK_MODELS.filter((m) => m !== model)[attempt];
-      if (next) return groqChatCompletion(opts, attempt + 1, next);
-    }
-    throw new GroqError(`Groq chat failed (${res.status}): ${errBody.slice(0, 200)}`);
+    lastErr = `(${res.status}): ${errBody.slice(0, 200)}`;
+    if (res.status !== 404 && res.status !== 429) throw new GroqError(`Groq chat failed ${lastErr}`);
   }
-  const body = (await res.json()) as { choices: { message: { content: string } }[] };
-  return body.choices[0].message.content;
+  throw new GroqError(`Groq chat failed on all models ${lastErr}`);
 }
 
 export async function groqTranscribeAudio(file: { buffer: Buffer; mimetype: string; originalname?: string }): Promise<string> {
