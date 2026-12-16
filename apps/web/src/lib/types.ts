@@ -203,5 +203,7 @@ export interface SourcingSummary {
   addedCount: number;
   skippedMissingContact: number;
   skippedDuplicate: number;
+  scannedProfilesCount?: number;
+  diagnosticNote?: string;
   platformBreakdown: Record<string, number>;
 }

@@ -251,7 +251,7 @@ async function githubSearch(q: string, limit: number): Promise<Hit[]> {
   const token = envKey('GITHUB_TOKEN');
   if (token) headers.Authorization = `Bearer ${token}`;
   try {
-    const res = await timedFetch(`https://api.github.com/search/users?q=${encodeURIComponent(`${q} in:bio type:user`)}&per_page=${limit}`, { headers });
+    const res = await timedFetch(`https://api.github.com/search/users?q=${q}+in:bio,fullname&per_page=${limit}`, { headers });
     if (!res.ok) return [];
     const items = ((await res.json()) as { items?: { login: string }[] }).items ?? [];
     const hits = await Promise.all(
@@ -260,7 +260,9 @@ async function githubSearch(q: string, limit: number): Promise<Hit[]> {
           const r = await timedFetch(`https://api.github.com/users/${it.login}`, { headers });
           if (!r.ok) return null;
           const u = (await r.json()) as Record<string, string | null>;
-          const snippet = [u.name, u.bio, u.company, u.location, u.email ? `Email: ${u.email}` : '', u.blog ? `Website: ${u.blog}` : '', u.twitter_username ? `Twitter: ${u.twitter_username}` : '']
+          const blog = u.blog ? (/^https?:\/\//i.test(u.blog) ? u.blog : `https://${u.blog}`) : '';
+          const portfolio = blog ? await pageText(blog, 4_000) : '';
+          const snippet = [u.name, u.bio, u.company, u.location, u.email ? `Email: ${u.email}` : '', blog ? `Website: ${blog}` : '', u.twitter_username ? `Twitter: ${u.twitter_username}` : '', portfolio ? `Portfolio text: ${portfolio}` : '']
             .filter(Boolean)
             .join(' | ');
           return { platform: 'GitHub', url: String(u.html_url), title: u.name ?? it.login, snippet };
@@ -275,34 +277,51 @@ async function githubSearch(q: string, limit: number): Promise<Hit[]> {
   }
 }
 
-function buildTerms(job: JobRow): string {
-  const tc = normalizeCriteria(job.target_criteria);
-  const kw = tc.keywords.slice(0, 4).join(' ');
-  return [job.designation, kw, job.location].filter(Boolean).join(' ').trim();
+/** Groq picks 3-5 concise search keywords from the job; falls back to the designation alone. */
+async function extractKeywords(job: JobRow): Promise<string[]> {
+  const fallback = [job.designation!.trim()];
+  try {
+    const content = await groqChatCompletion({
+      messages: [
+        { role: 'system', content: 'Extract 3-5 concise candidate-search keyword phrases (2-4 words each, e.g. "Lead SDET", "SDET Playwright Selenium", "Automation Architect") from the job. The first must be the primary role title. Reply JSON only: {"keywords": string[]}.' },
+        { role: 'user', content: JSON.stringify({ designation: job.designation, target_criteria: normalizeCriteria(job.target_criteria), jd: (job.jd_text ?? '').slice(0, 3_000) }) },
+      ],
+    });
+    const k = strArr((JSON.parse(content) as { keywords?: unknown }).keywords).map((x) => x.replace(/"/g, '')).slice(0, 5);
+    return k.length ? k : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
-async function searchPlatform(platform: SourcingPlatform, job: JobRow, limit: number): Promise<Hit[]> {
-  const terms = buildTerms(job);
-  if (platform === 'GitHub') return githubSearch(terms, limit);
-  if (platform === 'Public Portfolios') {
-    const [a, b] = await Promise.all([
-      webSearch(`${terms} resume filetype:pdf "email" "phone"`, [], limit),
-      webSearch(`${terms} "portfolio" OR "resume" contact email phone -site:linkedin.com`, [], limit),
-    ]);
-    return [...a, ...b].map((r) => ({ ...r, platform }));
-  }
-  const domains = PLATFORM_DOMAINS[platform];
-  const site = domains.length > 1 ? `(${domains.map((d) => `site:${d}`).join(' OR ')})` : `site:${domains[0]}`;
-  const results = await webSearch(`${site} ${terms}`, domains, limit);
-  return results
-    .filter((r) => domains.some((d) => r.url.toLowerCase().includes(d.split('/')[0])))
-    .map((r) => ({ ...r, platform }));
+const HOST_PLATFORMS: [string, SourcingPlatform][] = [
+  ['linkedin.com', 'LinkedIn'], ['naukri.com', 'Naukri'], ['instahyre.com', 'Instahyre'], ['hirist.tech', 'Hirist'], ['cutshort.io', 'Cutshort'],
+  ['monster', 'Monster'], ['shine.com', 'Shine'], ['foundit.in', 'Foundit'], ['wellfound.com', 'Wellfound'], ['glassdoor.', 'Glassdoor'],
+  ['indeed.com', 'Indeed'], ['talboss.com', 'Talboss'], ['upwork.com', 'Upwork'], ['github.com', 'GitHub'],
+];
+const platformOf = (url: string): SourcingPlatform => HOST_PLATFORMS.find(([h]) => url.toLowerCase().includes(h))?.[1] ?? 'Public Portfolios';
+
+interface Batch {
+  name: string;
+  run: () => Promise<Hit[]>;
+}
+
+function buildBatches(job: JobRow, keywords: string[], limit: number): Batch[] {
+  const role = keywords[0];
+  const loc = job.location?.trim();
+  const web = (q: string, domains: string[]) => async () => (await webSearch(q, domains, limit)).map((r) => ({ ...r, platform: platformOf(r.url) }));
+  return [
+    { name: 'Indian job boards', run: web(`(site:naukri.com OR site:instahyre.com OR site:hirist.tech OR site:cutshort.io OR site:foundit.in OR site:shine.com) "${role}"${loc ? ` "${loc}"` : ''}`, []) },
+    { name: 'Global & startup boards', run: web(`(site:linkedin.com/in OR site:wellfound.com OR site:indeed.com OR site:glassdoor.co.in OR site:talboss.com OR site:upwork.com/freelancers) "${role}"`, []) },
+    { name: 'Public resumes & portfolios', run: web(`("resume" OR "curriculum vitae" OR "portfolio") "${role}" ("@gmail.com" OR "+91" OR "phone" OR "contact")`, []) },
+    { name: 'GitHub', run: () => githubSearch(keywords.slice(0, 3).join(' ').replace(/[^\w\s.#+-]/g, ' ').replace(/\s+/g, '+').trim(), limit) },
+  ];
 }
 
 /** Fetches the readable text of a public page (portfolios / GitHub blogs) so visible contact details can be grounded. */
-async function pageText(url: string): Promise<string> {
+async function pageText(url: string, ms = 8_000): Promise<string> {
   try {
-    const res = await timedFetch(url, {}, 8_000);
+    const res = await timedFetch(url, {}, ms);
     if (!res.ok || !/text\/html|text\/plain/i.test(res.headers.get('content-type') ?? '')) return '';
     return stripTags((await res.text()).slice(0, 200_000)).slice(0, 3_000);
   } catch {
@@ -331,7 +350,7 @@ export const isValidEmail = (e: unknown): e is string => typeof e === 'string' &
 export const isValidPhone = (p: unknown): p is string => {
   if (typeof p !== 'string') return false;
   const n = digits(p).length;
-  return n >= 10 && n <= 15;
+  return n >= 8 && n <= 15;
 };
 /** Last 10 digits: matches "+91 98765 43210" with "9876543210". */
 export const normPhone = (p: string) => digits(p).slice(-10);
@@ -358,6 +377,8 @@ export interface SourcingResult {
   addedCount: number;
   skippedMissingContact: number;
   skippedDuplicate: number;
+  scannedProfilesCount: number;
+  diagnosticNote: string;
   platformBreakdown: Record<string, number>;
   addedCandidates: { id: string; full_name: string; source_platform: string; source_profile_url: string; resume_is_generated: boolean }[];
 }
@@ -390,24 +411,33 @@ export async function runJobSourcing(opts: {
       (p): p is SourcingPlatform => (ALL_SOURCING_PLATFORMS as readonly string[]).includes(p),
     );
     if (!chosen.length) throw new SourcingError('No valid sourcing platforms selected.', 400);
+    void PLATFORM_DOMAINS;
 
-    const perPlatform = Math.max(3, Math.ceil((maxCandidates * 4) / chosen.length));
-    const hits = (await Promise.all(chosen.map((p) => searchPlatform(p, row, perPlatform).catch(() => [] as Hit[])))).flat();
+    const perBatch = Math.max(8, maxCandidates * 4);
+    const keywords = await extractKeywords(row);
+    const batches = buildBatches(row, keywords, perBatch);
+    const batchHits = await Promise.all(batches.map((b) => b.run().catch(() => [] as Hit[])));
+    const hits = batchHits.flat();
     const seenUrls = new Set<string>();
     const unique = hits.filter((h) => (seenUrls.has(h.url) ? false : (seenUrls.add(h.url), true))).slice(0, 60);
 
-    // Enrich portfolio / GitHub-website hits with visible page text so public contact details can be grounded.
+    // Enrich portfolio hits with visible page text so public contact details can be grounded.
     await Promise.all(
       unique
         .filter((h) => h.platform === 'Public Portfolios' && !/\.pdf($|\?)/i.test(h.url))
         .slice(0, 12)
         .map(async (h) => {
-          h.snippet = `${h.snippet} ${await pageText(h.url)}`.trim();
+          h.snippet = `${h.snippet} ${await pageText(h.url, 4_000)}`.trim();
         }),
     );
 
-    const result: SourcingResult = { addedCount: 0, skippedMissingContact: 0, skippedDuplicate: 0, platformBreakdown: {}, addedCandidates: [] };
-    if (!unique.length) return result;
+    const result: SourcingResult = { addedCount: 0, skippedMissingContact: 0, skippedDuplicate: 0, scannedProfilesCount: unique.length, diagnosticNote: '', platformBreakdown: {}, addedCandidates: [] };
+    if (!unique.length) {
+      result.diagnosticNote = envKey('TAVILY_API_KEY') || envKey('SERPER_API_KEY')
+        ? `Searched ${batches.length} platform batches (0 profiles found) for "${keywords[0]}"; try broader criteria.`
+        : 'No profiles found. Configure TAVILY_API_KEY on worker for multi-platform web search.';
+      return result;
+    }
 
     const extracted = await extractCandidates(row, unique);
 
@@ -519,6 +549,10 @@ export async function runJobSourcing(opts: {
       result.platformBreakdown[hit.platform] = (result.platformBreakdown[hit.platform] ?? 0) + 1;
       result.addedCandidates.push({ id: String(inserted.id), full_name: name, source_platform: hit.platform, source_profile_url: hit.url, resume_is_generated: generated });
     }
+    if (!result.addedCount) {
+      result.diagnosticNote = `Searched ${batches.length} platform batches (${unique.length} profiles scanned); ${result.skippedMissingContact} lacked a public phone and email${result.skippedDuplicate ? `, ${result.skippedDuplicate} were duplicates` : ''}.` +
+        (envKey('TAVILY_API_KEY') || envKey('SERPER_API_KEY') ? '' : ' Configure TAVILY_API_KEY on worker for multi-platform web search.');
+    }
     return result;
   } finally {
     running.delete(jobId);
@@ -598,7 +632,7 @@ export async function runDueSchedules(sb: SupabaseClient, limit = 3): Promise<Du
         sourcedByUserId: String(s.scheduled_by),
         maxCandidates: Number(s.max_candidates_per_run) || 5,
       });
-      summary = { ok: true, addedCount: r.addedCount, skippedMissingContact: r.skippedMissingContact, skippedDuplicate: r.skippedDuplicate, platformBreakdown: r.platformBreakdown };
+      summary = { ok: true, addedCount: r.addedCount, scannedProfilesCount: r.scannedProfilesCount, skippedMissingContact: r.skippedMissingContact, skippedDuplicate: r.skippedDuplicate, platformBreakdown: r.platformBreakdown };
       out.push({ scheduleId: String(s.id), jobId: String(s.job_order_id), ok: true, addedCount: r.addedCount });
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Sourcing failed';

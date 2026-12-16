@@ -324,13 +324,23 @@ export function ClientJobs({ clientId }: { clientId: string }) {
               </div>
             )}
             {summary?.jobId === j.id && (
-              <div className="mt-2 rounded-lg border border-emerald-400/25 bg-emerald-500/10 p-2.5 text-xs" data-testid="sourcing-summary" role="status">
-                <p className="font-medium text-emerald-200">
+              <div
+                className={`mt-2 rounded-lg border p-2.5 text-xs ${
+                  summary.data.addedCount > 0
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-950 dark:bg-emerald-950/60 dark:border-emerald-700 dark:text-emerald-100'
+                    : 'bg-amber-50 border-amber-300 text-amber-950 dark:bg-amber-950/60 dark:border-amber-700 dark:text-amber-100'
+                }`}
+                data-testid="sourcing-summary"
+                role="status"
+              >
+                <p className="font-medium">
                   Added {summary.data.addedCount} verified candidates with Phone, Email &amp; Resume; skipped {summary.data.skippedMissingContact} missing contact info
-                  {summary.data.skippedDuplicate ? ` and ${summary.data.skippedDuplicate} duplicates` : ''}.
+                  {summary.data.skippedDuplicate ? ` and ${summary.data.skippedDuplicate} duplicates` : ''}
+                  {summary.data.scannedProfilesCount != null ? ` (${summary.data.scannedProfilesCount} profiles scanned)` : ''}.
                 </p>
+                {summary.data.addedCount === 0 && summary.data.diagnosticNote && <p className="mt-1">{summary.data.diagnosticNote}</p>}
                 {Object.keys(summary.data.platformBreakdown).length > 0 && (
-                  <p className="mt-1 text-muted">{Object.entries(summary.data.platformBreakdown).map(([p, n]) => `${p}: ${n}`).join(' · ')}</p>
+                  <p className="mt-1 opacity-80">{Object.entries(summary.data.platformBreakdown).map(([p, n]) => `${p}: ${n}`).join(' · ')}</p>
                 )}
               </div>
             )}
