@@ -559,7 +559,12 @@ export async function runJobSourcing(opts: {
   }
 }
 
-async function extractCandidates(job: JobRow, hits: Hit[]): Promise<Extracted[]> {
+/** Keeps only snippets with an email cue (@), a phone cue (7+ digits) or a portfolio URL, to keep LLM tokens compact. */
+const hasContactCue = (h: Hit) => /@/.test(h.snippet) || /(?:\d[\s().-]*){7,}/.test(h.snippet) || /(?:portfolio|website:|https?:\/\/(?!(?:www\.)?(?:linkedin|github|indeed|glassdoor)\.com))/i.test(h.snippet);
+
+async function extractCandidates(job: JobRow, allHits: Hit[]): Promise<Extracted[]> {
+  const hits = allHits.filter(hasContactCue);
+  if (!hits.length) return [];
   const tc = normalizeCriteria(job.target_criteria);
   const content = await groqChatCompletion({
     messages: [
@@ -585,7 +590,7 @@ async function extractCandidates(job: JobRow, hits: Hit[]): Promise<Extracted[]>
             target_criteria: tc,
             job_description: (job.jd_text ?? '').slice(0, 6_000),
           },
-          results: hits.map((h) => ({ platform: h.platform, source_url: h.url, title: h.title, text: h.snippet.slice(0, 3_500) })),
+          results: hits.map((h) => ({ platform: h.platform, source_url: h.url, title: h.title, text: h.snippet.slice(0, 1_500) })),
         }),
       },
     ],

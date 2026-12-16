@@ -4,8 +4,9 @@
  */
 const BASE = 'https://api.groq.com/openai/v1';
 const CACHE_MS = 10 * 60 * 1000;
-const CHAT_PREFERENCES = ['llama-3.3', 'llama-3.1', 'llama-4', 'qwen', 'openai/gpt-oss'];
-const NON_CHAT = /whisper|guard|tts|playai|orpheus|embed|distil-whisper/i;
+const DEFAULT_CHAT_MODEL = 'llama-3.1-8b-instant';
+const FALLBACK_MODELS = ['llama-3.1-8b-instant', 'meta-llama/llama-4-scout-17b-16e-instruct'];
+const MAX_OUTPUT_TOKENS = 800; // stays under Groq's ~1,000 OTPM limit
 const WHISPER_PREFERENCES = ['whisper-large-v3-turbo', 'whisper-large-v3'];
 
 export class GroqError extends Error {
@@ -23,7 +24,6 @@ interface ModelEntry {
 }
 
 let cache: { ids: string[]; at: number } | null = null;
-const rejected = new Set<string>();
 
 const apiKey = () => {
   const k = process.env.GROQ_API_KEY;
@@ -42,15 +42,7 @@ async function listModels(force = false): Promise<string[]> {
 }
 
 export async function resolveChatModel(): Promise<string> {
-  const override = process.env.GROQ_MODEL?.trim();
-  if (override) return override;
-  const chat = (await listModels()).filter((id) => !NON_CHAT.test(id) && !rejected.has(id));
-  for (const pref of CHAT_PREFERENCES) {
-    const hit = chat.find((id) => id.toLowerCase().includes(pref));
-    if (hit) return hit;
-  }
-  if (!chat.length) throw new GroqError('No active Groq chat model available');
-  return chat[0];
+  return process.env.GROQ_MODEL || DEFAULT_CHAT_MODEL;
 }
 
 export async function resolveWhisperModel(): Promise<string> {
@@ -68,14 +60,15 @@ export interface ChatOptions {
 }
 
 /** Returns the assistant message content. Retries once with another model if the chosen one is not found. */
-export async function groqChatCompletion(opts: ChatOptions, attempt = 0): Promise<string> {
-  const model = await resolveChatModel();
+export async function groqChatCompletion(opts: ChatOptions, attempt = 0, modelOverride?: string): Promise<string> {
+  const model = modelOverride ?? (await resolveChatModel());
   const res = await fetch(`${BASE}/chat/completions`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey()}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model,
       temperature: opts.temperature ?? 0,
+      max_tokens: MAX_OUTPUT_TOKENS,
       ...(opts.json === false ? {} : { response_format: { type: 'json_object' } }),
       messages: opts.messages,
     }),
@@ -83,10 +76,9 @@ export async function groqChatCompletion(opts: ChatOptions, attempt = 0): Promis
   if (!res.ok) {
     const errBody = await res.text();
     console.error(`Groq chat error ${res.status} (model ${model}):`, errBody);
-    if (attempt < 2 && !process.env.GROQ_MODEL && /model_not_found|decommissioned|does not exist/i.test(errBody)) {
-      rejected.add(model);
-      cache = null;
-      return groqChatCompletion(opts, attempt + 1);
+    if (res.status === 429 && attempt < FALLBACK_MODELS.length) {
+      const next = FALLBACK_MODELS.filter((m) => m !== model)[attempt];
+      if (next) return groqChatCompletion(opts, attempt + 1, next);
     }
     throw new GroqError(`Groq chat failed (${res.status}): ${errBody.slice(0, 200)}`);
   }
