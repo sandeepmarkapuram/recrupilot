@@ -2,7 +2,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { requireAuth, requireCapability } from './authMiddleware.js';
-import { APP_ROLES, ROLE_LABELS, normalizeRole } from './permissions.js';
+import { APP_ROLES, ROLE_LABELS, normalizeRole, roleForDesignation } from './permissions.js';
 
 const INVITE_ROLES: string[] = APP_ROLES;
 const ALNUM = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
@@ -219,7 +219,9 @@ export function registerAuthRoutes(app: Express, supabase: SupabaseClient | null
   app.post('/api/team/invite', auth, manageEmployees, async (req: Request, res: Response) => {
     const fullName = str(req.body?.fullName);
     const email = str(req.body?.email).toLowerCase();
-    const role = str(req.body?.role) || 'recruiter';
+    const presetRole = roleForDesignation(str(req.body?.designation));
+    let role = str(req.body?.role) || presetRole || 'recruiter';
+    if (presetRole === 'hr_manager') role = 'hr_manager';
     if (!fullName || !EMAIL_RE.test(email)) {
       res.status(400).json({ error: 'fullName and a valid email are required.' });
       return;
@@ -276,7 +278,13 @@ export function registerAuthRoutes(app: Express, supabase: SupabaseClient | null
       }
       patch.role = role;
     }
-    if (req.body?.designation !== undefined) patch.designation = str(req.body.designation).slice(0, 80) || null;
+    if (req.body?.designation !== undefined) {
+      const d = str(req.body.designation).slice(0, 80);
+      patch.designation = d || null;
+      const preset = roleForDesignation(d);
+      if (preset === 'hr_manager') patch.role = 'hr_manager';
+      else if (preset === 'recruiter' && patch.role === undefined) patch.role = 'recruiter';
+    }
     if (req.body?.is_active !== undefined) {
       if (typeof req.body.is_active !== 'boolean') {
         res.status(400).json({ error: 'is_active must be a boolean.' });

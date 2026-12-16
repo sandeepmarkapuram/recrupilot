@@ -21,8 +21,8 @@ export function normalizeRole(role: string | null | undefined): AppRole {
     case 'hr_admin':
       return 'hr_admin';
     case 'hr_manager':
-      return 'hr_manager';
     case 'team_lead':
+      return 'hr_manager';
     case 'recruiter':
       return 'recruiter';
     default:
@@ -31,10 +31,18 @@ export function normalizeRole(role: string | null | undefined): AppRole {
 }
 
 export const DESIGNATION_PRESETS: Record<AppRole, string[]> = {
-  hr_admin: ['HR Admin'],
-  hr_manager: ['HR Manager', 'Talent Acquisition Manager', 'Recruitment Manager', 'Delivery Head', 'Delivery Lead'],
-  recruiter: ['Team Lead', 'Senior Recruiter', 'Technical Recruiter', 'Sourcer'],
+  hr_admin: ['HR Admin', 'Agency Owner'],
+  hr_manager: ['Team Lead', 'HR Manager', 'Recruitment Manager', 'Delivery Manager', 'Account Director'],
+  recruiter: ['Sr Recruiter', 'Associate Recruiter', 'Jr Recruiter', 'Trainer', 'Intern'],
 };
+
+/** Returns the permission tier matching a preset designation (case-insensitive), or null for custom titles. */
+export function roleForDesignation(designation: string | null | undefined): AppRole | null {
+  const d = (designation ?? '').trim().toLowerCase();
+  if (!d) return null;
+  for (const r of APP_ROLES) if (DESIGNATION_PRESETS[r].some((p) => p.toLowerCase() === d)) return r;
+  return null;
+}
 
 export interface Permissions {
   role: AppRole;

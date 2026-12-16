@@ -4,7 +4,7 @@ import { ROLE_LABEL, useAuth, type MemberRole, type Profile } from '../context/A
 import { apiJson } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import { toast } from '../lib/toast';
-import { DESIGNATION_PRESETS, normalizeRole } from '../lib/permissions';
+import { DESIGNATION_PRESETS, normalizeRole, roleForDesignation } from '../lib/permissions';
 import { Avatar, Badge, btnGhost, btnPrimary, inputCls, Modal } from './ui';
 
 const ASSIGNABLE: MemberRole[] = ['hr_admin', 'hr_manager', 'recruiter'];
@@ -78,18 +78,18 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited: (
           <label htmlFor="inv-role" className="mb-1 block text-xs text-muted">Permission Tier</label>
           <select id="inv-role" className={inputCls} value={role} onChange={(e) => setRole(e.target.value as MemberRole)}>
             {ASSIGNABLE.map((r) => (
-              <option key={r} value={r}>{ROLE_LABEL[r]}</option>
+              <option key={r} value={r}>{r === 'hr_manager' ? 'HR Manager (Lead & Above)' : r === 'recruiter' ? 'Employee / Recruiter (Below Lead)' : ROLE_LABEL[r]}</option>
             ))}
           </select>
         </div>
         <div>
           <label htmlFor="inv-desig" className="mb-1 block text-xs text-muted">Designation</label>
-          <input id="inv-desig" className={inputCls} placeholder="e.g. Senior Recruiter" value={designation} onChange={(e) => setDesignation(e.target.value)} />
+          <input id="inv-desig" className={inputCls} placeholder="e.g. Senior Recruiter" value={designation} onChange={(e) => { setDesignation(e.target.value); const r = roleForDesignation(e.target.value); if (r && r !== 'hr_admin') setRole(r); }} />
           <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {['HR Manager', 'Recruitment Manager', 'Delivery Lead', 'Team Lead', 'Senior Recruiter', 'Technical Recruiter'].map((p) => (
+            {[...DESIGNATION_PRESETS.hr_manager, ...DESIGNATION_PRESETS.recruiter].map((p) => (
               <button key={p} type="button" className="rounded-full border border-line px-2 py-0.5 text-xs text-muted hover:text-fg" onClick={() => {
                 setDesignation(p);
-                setRole(DESIGNATION_PRESETS.hr_manager.includes(p) ? 'hr_manager' : 'recruiter');
+                setRole(roleForDesignation(p) ?? 'recruiter');
               }}>{p}</button>
             ))}
           </div>
