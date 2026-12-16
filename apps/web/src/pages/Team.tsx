@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Minus, Plus, Star } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { demoEod, demoTasks } from '../lib/demo';
 import { useTable } from '../lib/useTable';
 import { toast } from '../lib/toast';
@@ -244,8 +245,9 @@ function RecruiterView({ tasks, eod }: { tasks: ReturnType<typeof useTable<Recru
 }
 
 export default function Team() {
-  const [role, setRole] = useState<Role>('Team Lead');
-  const [tab, setTab] = useState<'tasks' | 'members'>('tasks');
+  const { permissions } = useAuth();
+  const [role, setRole] = useState<Role>(permissions.canAssignTasks ? 'Team Lead' : 'Recruiter');
+  const [tab, setTab] = useState<'tasks' | 'members'>(permissions.canAccessTasksAndEod ? 'tasks' : 'members');
   const tasks = useTable<RecruiterTask>('recruiter_tasks', demoTasks);
   const eod = useTable<EodReview>('eod_reviews', demoEod, { column: 'submitted_at' });
 
@@ -255,7 +257,7 @@ export default function Team() {
         title="TL Tasks & EOD Reviews"
         subtitle="Team Leads set daily targets and review EODs; recruiters track progress and submit summaries."
         actions={
-          tab === 'tasks' && (
+          tab === 'tasks' && permissions.canAssignTasks && (
           <div role="tablist" aria-label="View as" className="glass flex p-1">
             {(['Team Lead', 'Recruiter'] as Role[]).map((r) => (
               <button
@@ -273,7 +275,7 @@ export default function Team() {
         }
       />
       <div role="tablist" aria-label="Team section" className="mb-4 flex gap-1 border-b border-line">
-        {([['tasks', 'Tasks & EOD'], ['members', 'Members']] as const).map(([id, label]) => (
+        {([['tasks', 'Tasks & EOD'], ['members', 'Members']] as const).filter(([id]) => id !== 'tasks' || permissions.canAccessTasksAndEod).map(([id, label]) => (
           <button
             key={id}
             role="tab"
@@ -290,7 +292,7 @@ export default function Team() {
       ) : (
         <>
           <DemoBanner isDemo={tasks.isDemo} error={tasks.error ?? eod.error} />
-          {role === 'Team Lead' ? <TeamLeadView tasks={tasks} eod={eod} /> : <RecruiterView tasks={tasks} eod={eod} />}
+          {role === 'Team Lead' && permissions.canAssignTasks ? <TeamLeadView tasks={tasks} eod={eod} /> : <RecruiterView tasks={tasks} eod={eod} />}
         </>
       )}
     </section>

@@ -4,7 +4,7 @@ import { ROLE_LABEL, useAuth, type MemberRole, type Profile } from '../context/A
 import { apiJson } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import { toast } from '../lib/toast';
-import { normalizeRole } from '../lib/permissions';
+import { DESIGNATION_PRESETS, normalizeRole } from '../lib/permissions';
 import { Avatar, Badge, btnGhost, btnPrimary, inputCls, Modal } from './ui';
 
 const ASSIGNABLE: MemberRole[] = ['hr_admin', 'hr_manager', 'recruiter'];
@@ -75,7 +75,7 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited: (
           <input id="inv-email" type="email" required className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} />
         </div>
         <div>
-          <label htmlFor="inv-role" className="mb-1 block text-xs text-muted">Role</label>
+          <label htmlFor="inv-role" className="mb-1 block text-xs text-muted">Permission Tier</label>
           <select id="inv-role" className={inputCls} value={role} onChange={(e) => setRole(e.target.value as MemberRole)}>
             {ASSIGNABLE.map((r) => (
               <option key={r} value={r}>{ROLE_LABEL[r]}</option>
@@ -85,6 +85,14 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited: (
         <div>
           <label htmlFor="inv-desig" className="mb-1 block text-xs text-muted">Designation</label>
           <input id="inv-desig" className={inputCls} placeholder="e.g. Senior Recruiter" value={designation} onChange={(e) => setDesignation(e.target.value)} />
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {['HR Manager', 'Recruitment Manager', 'Delivery Lead', 'Team Lead', 'Senior Recruiter', 'Technical Recruiter'].map((p) => (
+              <button key={p} type="button" className="rounded-full border border-line px-2 py-0.5 text-xs text-muted hover:text-fg" onClick={() => {
+                setDesignation(p);
+                setRole(DESIGNATION_PRESETS.hr_manager.includes(p) ? 'hr_manager' : 'recruiter');
+              }}>{p}</button>
+            ))}
+          </div>
         </div>
         {error && <p role="alert" className="rounded-lg border border-rose-400/25 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">{error}</p>}
         <button type="submit" className={btnPrimary} disabled={busy}>

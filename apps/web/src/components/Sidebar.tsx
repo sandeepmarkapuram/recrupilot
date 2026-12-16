@@ -5,7 +5,7 @@ import { ROLE_LABEL, useAuth } from '../context/AuthContext';
 import { Avatar, Badge } from './ui';
 import { useRealtimeStatus } from '../lib/useTable';
 
-const links = [
+const allLinks = [
   { to: '/candidates', label: 'Talent Pool', icon: Users },
   { to: '/pipeline', label: 'Pipeline', icon: Columns3 },
   { to: '/clients', label: 'Clients', icon: Building2 },
@@ -23,7 +23,8 @@ const liveStyles = {
 
 export function Sidebar() {
   const status = useRealtimeStatus();
-  const { profile, organizationName, signOut, isDemo } = useAuth();
+  const { profile, organizationName, signOut, isDemo, permissions } = useAuth();
+  const links = allLinks.map((l) => (l.to === '/team' && !permissions.canAccessTasksAndEod ? { ...l, label: 'Team / Employees' } : l));
   const live = liveStyles[status];
   const [theme, setTheme] = useState<'dark' | 'light'>(() => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'));
 

@@ -21,12 +21,20 @@ export function normalizeRole(role: string | null | undefined): AppRole {
     case 'hr_admin':
       return 'hr_admin';
     case 'hr_manager':
-    case 'team_lead':
       return 'hr_manager';
+    case 'team_lead':
+    case 'recruiter':
+      return 'recruiter';
     default:
       return 'recruiter';
   }
 }
+
+export const DESIGNATION_PRESETS: Record<AppRole, string[]> = {
+  hr_admin: ['HR Admin'],
+  hr_manager: ['HR Manager', 'Talent Acquisition Manager', 'Recruitment Manager', 'Delivery Head', 'Delivery Lead'],
+  recruiter: ['Team Lead', 'Senior Recruiter', 'Technical Recruiter', 'Sourcer'],
+};
 
 export interface Permissions {
   role: AppRole;
@@ -47,7 +55,7 @@ export function permissionsFor(rawRole: string | null | undefined): Permissions 
   const recruiter = role === 'recruiter';
   return {
     role,
-    canManageEmployees: role === 'hr_admin',
+    canManageEmployees: role === 'hr_admin' || manager,
     canManageClients: role === 'hr_admin' || manager,
     canAccessTasksAndEod: manager || recruiter,
     canAssignTasks: manager,

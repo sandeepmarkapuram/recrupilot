@@ -2,7 +2,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { requireAuth, requireCapability } from './authMiddleware.js';
-import { APP_ROLES, normalizeRole } from './permissions.js';
+import { APP_ROLES, ROLE_LABELS, normalizeRole } from './permissions.js';
 
 const INVITE_ROLES: string[] = APP_ROLES;
 const ALNUM = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
@@ -237,7 +237,7 @@ export function registerAuthRoutes(app: Express, supabase: SupabaseClient | null
       }
       const { data: member, error: memErr } = await supabase!
         .from('team_members')
-        .insert({ id: created.user.id, organization_id: req.auth!.organizationId, email, full_name: fullName, role, designation: str(req.body?.designation) || null, must_reset_password: true, is_active: true })
+        .insert({ id: created.user.id, organization_id: req.auth!.organizationId, email, full_name: fullName, role, designation: str(req.body?.designation).slice(0, 80) || ROLE_LABELS[role as keyof typeof ROLE_LABELS], must_reset_password: true, is_active: true })
         .select()
         .single();
       if (memErr) {

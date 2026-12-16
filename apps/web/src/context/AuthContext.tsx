@@ -28,9 +28,9 @@ export const ROLE_LABEL: Record<MemberRole, string> = {
   admin: 'Admin',
   org_admin: 'HR Admin',
   hr_admin: ROLE_LABELS.hr_admin,
-  hr_manager: ROLE_LABELS.hr_manager,
-  team_lead: ROLE_LABELS.hr_manager,
-  recruiter: ROLE_LABELS.recruiter,
+  hr_manager: 'HR Manager (Above Lead)',
+  team_lead: ROLE_LABELS.recruiter,
+  recruiter: 'Employee / Recruiter (Lead & Below)',
 };
 
 interface AuthState {
