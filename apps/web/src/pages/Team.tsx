@@ -254,8 +254,8 @@ export default function Team() {
   return (
     <section aria-label="Team tasks and EOD reviews">
       <PageHeader
-        title="TL Tasks & EOD Reviews"
-        subtitle="Team Leads set daily targets and review EODs; recruiters track progress and submit summaries."
+        title={permissions.canAccessTasksAndEod ? 'Team, Tasks & EOD Reviews' : 'Team & Employees'}
+        subtitle={permissions.canAccessTasksAndEod ? 'View team directory, manage daily targets, and review EOD summaries.' : "Manage your organization's employees, roles, and access permissions."}
         actions={
           tab === 'tasks' && permissions.canAssignTasks && (
           <div role="tablist" aria-label="View as" className="glass flex p-1">

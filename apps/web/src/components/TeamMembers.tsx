@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Check, Copy, KeyRound, UserPlus } from 'lucide-react';
 import { ROLE_LABEL, useAuth, type MemberRole, type Profile } from '../context/AuthContext';
-import { apiJson } from '../lib/api';
+import { apiFetch, apiJson } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import { toast } from '../lib/toast';
 import { DESIGNATION_PRESETS, normalizeRole, roleForDesignation } from '../lib/permissions';
@@ -115,15 +115,36 @@ export function TeamMembers() {
 
   const load = useCallback(async () => {
     if (!supabase) return;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
     try {
-      const res = await apiJson<{ members: Profile[] }>('/api/team', 'GET');
+      const res = await apiFetch('/api/team', { signal: ctrl.signal });
+      const data = (await res.json().catch(() => ({}))) as { members?: Profile[]; error?: string };
+      if (!res.ok || !data.members) throw new Error(data.error ?? `Request failed (${res.status})`);
+      setMembers(data.members);
       setError(null);
-      setMembers(res.members);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Load failed');
+      // Worker may be cold-starting: fall back to Supabase directly.
+      const orgId = profile?.organization_id;
+      let recovered = false;
+      if (orgId) {
+        const { data, error: dbErr } = await supabase
+          .from('team_members')
+          .select('id, full_name, email, role, designation, phone, location, bio, is_active, created_at')
+          .eq('organization_id', orgId)
+          .order('created_at', { ascending: true });
+        if (!dbErr && data) {
+          setMembers(data as unknown as Profile[]);
+          setError(null);
+          recovered = true;
+        }
+      }
+      if (!recovered) setError(err instanceof Error && err.name !== 'AbortError' ? err.message : 'Request timed out');
+    } finally {
+      clearTimeout(timer);
+      setLoading(false);
     }
-    setLoading(false);
-  }, []);
+  }, [profile?.organization_id]);
 
   useEffect(() => {
     void load();
@@ -184,7 +205,7 @@ export function TeamMembers() {
         </div>
       )}
 
-      {error && <p className="mb-3 rounded-lg border border-rose-400/25 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">Couldn't load team: {error}</p>}
+      {error && <p className="mb-3 rounded-lg border border-rose-400/25 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">Couldn't load team: {error}{' '}<button type="button" className="ml-2 underline" onClick={() => { setLoading(true); void load(); }}>Retry</button></p>}
       {loading && <p className="glass p-6 text-center text-sm text-muted">Loading team…</p>}
 
       <ul className="grid gap-2">
