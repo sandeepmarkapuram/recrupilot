@@ -138,7 +138,15 @@ export function registerAuthRoutes(app: Express, supabase: SupabaseClient | null
     return String(data?.name ?? 'your agency');
   };
 
-  const TEAM_COLS = 'id, full_name, email, role, designation, phone, location, bio, is_active, created_at';
+  const APP_SETS = [['pulsepilot'], ['recrupilot'], ['pulsepilot', 'recrupilot']];
+  /** Validates an allowed_apps array; returns the canonical set or null when invalid. */
+  const parseApps = (v: unknown): string[] | null => {
+    if (!Array.isArray(v)) return null;
+    const set = new Set(v.map(String));
+    return APP_SETS.find((s) => s.length === set.size && s.every((a) => set.has(a))) ?? null;
+  };
+
+  const TEAM_COLS = 'id, full_name, email, role, designation, phone, location, bio, is_active, allowed_apps, created_at';
 
   /** Directory: every member of the caller's organization. */
   app.get('/api/team', auth, async (req: Request, res: Response) => {
@@ -230,6 +238,11 @@ export function registerAuthRoutes(app: Express, supabase: SupabaseClient | null
       res.status(400).json({ error: `role must be one of ${INVITE_ROLES.join(', ')}.` });
       return;
     }
+    const allowedApps = req.body?.allowed_apps === undefined ? ['pulsepilot'] : parseApps(req.body.allowed_apps);
+    if (!allowedApps) {
+      res.status(400).json({ error: 'allowed_apps must be ["pulsepilot"], ["recrupilot"] or both.' });
+      return;
+    }
     try {
       const tempPassword = generateTempPassword();
       const { data: created, error: userErr } = await supabase!.auth.admin.createUser({ email, password: tempPassword, email_confirm: true });
@@ -239,7 +252,7 @@ export function registerAuthRoutes(app: Express, supabase: SupabaseClient | null
       }
       const { data: member, error: memErr } = await supabase!
         .from('team_members')
-        .insert({ id: created.user.id, organization_id: req.auth!.organizationId, email, full_name: fullName, role, designation: str(req.body?.designation).slice(0, 80) || ROLE_LABELS[role as keyof typeof ROLE_LABELS], must_reset_password: true, is_active: true })
+        .insert({ id: created.user.id, organization_id: req.auth!.organizationId, email, full_name: fullName, role, designation: str(req.body?.designation).slice(0, 80) || ROLE_LABELS[role as keyof typeof ROLE_LABELS], must_reset_password: true, is_active: true, allowed_apps: allowedApps })
         .select()
         .single();
       if (memErr) {
@@ -292,8 +305,16 @@ export function registerAuthRoutes(app: Express, supabase: SupabaseClient | null
       }
       patch.is_active = req.body.is_active;
     }
+    if (req.body?.allowed_apps !== undefined) {
+      const apps = parseApps(req.body.allowed_apps);
+      if (!apps) {
+        res.status(400).json({ error: 'allowed_apps must be ["pulsepilot"], ["recrupilot"] or both.' });
+        return;
+      }
+      patch.allowed_apps = apps;
+    }
     if (!Object.keys(patch).length) {
-      res.status(400).json({ error: 'Nothing to update: send "role", "designation" and/or "is_active".' });
+      res.status(400).json({ error: 'Nothing to update: send "role", "designation", "allowed_apps" and/or "is_active".' });
       return;
     }
     if (String(req.params.id) === req.auth!.userId && (patch.is_active === false || (patch.role !== undefined && patch.role !== normalizeRole(req.auth!.role)))) {

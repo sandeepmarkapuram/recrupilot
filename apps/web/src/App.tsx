@@ -2,12 +2,12 @@ import type { ReactNode } from 'react';
 import { useCallback, useEffect, useRef } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
-import { AuthProvider, useAuth } from './context/AuthContext';
+import { AuthProvider, hasRecruPilotAccess, useAuth } from './context/AuthContext';
 import { ForcedPasswordReset } from './components/ForcedPasswordReset';
 import Login from './pages/Login';
 import { CommandBar } from './components/CommandBar';
 import { Sidebar } from './components/Sidebar';
-import { Toaster } from './components/ui';
+import { btnGhost, btnPrimary, Toaster } from './components/ui';
 import { demoCandidates, demoSubmissions } from './lib/demo';
 import { toast } from './lib/toast';
 import { useTable, useTableChanges, type RealtimeEvent } from './lib/useTable';
@@ -57,7 +57,7 @@ function RoleHome() {
 
 /** Gate for every app route: login first, then the forced password reset, then the app shell. */
 function ProtectedLayout() {
-  const { loading, session, profile, permissions } = useAuth();
+  const { loading, session, profile, permissions, signOut, isDemo } = useAuth();
   if (loading) {
     return (
       <div className="grid min-h-full place-items-center text-muted" role="status" aria-label="Loading">
@@ -66,6 +66,20 @@ function ProtectedLayout() {
     );
   }
   if (!session || !profile) return <Navigate to="/login" replace />;
+  if (!isDemo && !hasRecruPilotAccess(profile)) {
+    return (
+      <div className="grid min-h-full place-items-center p-6">
+        <div className="glass max-w-md p-6 text-center" role="alert">
+          <h1 className="text-lg font-semibold">Access restricted</h1>
+          <p className="mt-2 text-sm text-muted">You don't have access to RecruPilot. Please open PulsePilot or contact your Admin.</p>
+          <div className="mt-4 flex justify-center gap-2">
+            <a className={btnPrimary} href="https://pulsepilot-app.vercel.app">Open PulsePilot</a>
+            <button className={btnGhost} onClick={() => void signOut()}>Sign out</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (profile.must_reset_password) return <ForcedPasswordReset />;
   return (
     <>

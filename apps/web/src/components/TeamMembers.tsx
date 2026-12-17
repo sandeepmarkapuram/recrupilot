@@ -7,6 +7,17 @@ import { toast } from '../lib/toast';
 import { DESIGNATION_PRESETS, normalizeRole, roleForDesignation } from '../lib/permissions';
 import { Avatar, Badge, btnGhost, btnPrimary, inputCls, Modal } from './ui';
 
+const APP_OPTIONS: { label: string; value: string; apps: string[] }[] = [
+  { label: 'PulsePilot Only', value: 'pulse', apps: ['pulsepilot'] },
+  { label: 'RecruPilot Only', value: 'recru', apps: ['recrupilot'] },
+  { label: 'Both (PulsePilot + RecruPilot)', value: 'both', apps: ['pulsepilot', 'recrupilot'] },
+];
+const appsKey = (apps?: string[] | null) => {
+  const a = apps ?? [];
+  return a.includes('pulsepilot') && a.includes('recrupilot') ? 'both' : a.includes('recrupilot') ? 'recru' : 'pulse';
+};
+const appsBadge = (k: string) => (k === 'both' ? 'Both' : k === 'recru' ? 'RecruPilot' : 'PulsePilot');
+
 const ASSIGNABLE: MemberRole[] = ['hr_admin', 'hr_manager', 'recruiter'];
 
 interface Credentials {
@@ -40,6 +51,7 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited: (
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<MemberRole>('recruiter');
   const [designation, setDesignation] = useState('');
+  const [appAccess, setAppAccess] = useState('pulse');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,6 +65,7 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited: (
         email: email.trim(),
         role,
         designation: designation.trim(),
+        allowed_apps: APP_OPTIONS.find((o) => o.value === appAccess)!.apps,
       });
       onInvited({ name: res.member.full_name, email: res.member.email, tempPassword: res.tempPassword, emailSent: res.emailSent });
       onClose();
@@ -94,6 +107,14 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited: (
             ))}
           </div>
         </div>
+        <div>
+          <label htmlFor="inv-apps" className="mb-1 block text-xs text-muted">Application Access</label>
+          <select id="inv-apps" required className={inputCls} value={appAccess} onChange={(e) => setAppAccess(e.target.value)}>
+            {APP_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
+        </div>
         {error && <p role="alert" className="rounded-lg border border-rose-400/25 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">{error}</p>}
         <button type="submit" className={btnPrimary} disabled={busy}>
           {busy ? 'Adding…' : 'Add employee'}
@@ -130,7 +151,7 @@ export function TeamMembers() {
       if (orgId) {
         const { data, error: dbErr } = await supabase
           .from('team_members')
-          .select('id, full_name, email, role, designation, phone, location, bio, is_active, created_at')
+          .select('id, full_name, email, role, designation, phone, location, bio, is_active, allowed_apps, created_at')
           .eq('organization_id', orgId)
           .order('created_at', { ascending: true });
         if (!dbErr && data) {
@@ -150,7 +171,7 @@ export function TeamMembers() {
     void load();
   }, [load]);
 
-  const patch = async (m: Profile, body: { role?: MemberRole; is_active?: boolean; designation?: string }) => {
+  const patch = async (m: Profile, body: { role?: MemberRole; is_active?: boolean; designation?: string; allowed_apps?: string[] }) => {
     setBusyId(m.id);
     try {
       await apiJson(`/api/team/${m.id}`, 'PATCH', body);
@@ -226,6 +247,7 @@ export function TeamMembers() {
                 {m.designation && <Badge tone="violet">{m.designation}</Badge>}
                 <Badge tone="indigo">{ROLE_LABEL[m.role] ?? m.role}</Badge>
                 {m.must_reset_password && canManage && <Badge tone="amber">Temp password</Badge>}
+                <Badge tone="violet">{appsBadge(appsKey(m.allowed_apps))}</Badge>
                 <Badge tone={m.is_active ? 'emerald' : 'rose'}>{m.is_active ? 'Active' : 'Inactive'}</Badge>
                 {canManage && !isDemo && (
                   <>
@@ -239,6 +261,17 @@ export function TeamMembers() {
                         if (e.target.value.trim() !== (m.designation ?? '')) void patch(m, { designation: e.target.value.trim() });
                       }}
                     />
+                    <select
+                      aria-label={`Application access for ${m.full_name}`}
+                      className={`${inputCls} !w-auto !py-1`}
+                      value={appsKey(m.allowed_apps)}
+                      disabled={busy}
+                      onChange={(e) => void patch(m, { allowed_apps: APP_OPTIONS.find((o) => o.value === e.target.value)!.apps })}
+                    >
+                      {APP_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>{o.label}</option>
+                      ))}
+                    </select>
                     {!self && (
                       <>
                         <select

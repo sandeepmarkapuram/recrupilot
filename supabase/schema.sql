@@ -172,8 +172,10 @@ create table if not exists team_members (
   phone text,
   location text,
   bio text,
+  allowed_apps text[] not null default '{pulsepilot}',
   created_at timestamptz not null default now()
 );
+alter table team_members add column if not exists allowed_apps text[] not null default '{pulsepilot}';
 create index if not exists team_members_org_idx on team_members (organization_id);
 
 -- The caller's organization, readable inside RLS policies and column defaults.

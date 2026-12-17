@@ -21,6 +21,7 @@ export interface Profile {
   phone?: string | null;
   location?: string | null;
   bio?: string | null;
+  allowed_apps?: string[] | null;
 }
 
 export const ROLE_LABEL: Record<MemberRole, string> = {
@@ -50,6 +51,15 @@ interface AuthState {
   signOut: () => Promise<void>;
   /** Re-reads the signed-in user's profile row (after a profile edit). */
   refreshProfile: () => Promise<void>;
+}
+
+const ADMIN_ROLES: MemberRole[] = ['super_admin', 'admin', 'org_admin', 'hr_admin'];
+
+/** Admin roles always get in; everyone else needs 'recrupilot' in allowed_apps. */
+export function hasRecruPilotAccess(p: Profile | null): boolean {
+  if (!p) return false;
+  if (ADMIN_ROLES.includes(p.role) || p.is_super_admin) return true;
+  return (p.allowed_apps ?? []).includes('recrupilot');
 }
 
 const DEMO_PROFILE: Profile = {
