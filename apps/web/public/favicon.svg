@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <defs>
+    <linearGradient id="recru-grad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#7C3AED" />
+      <stop offset="50%" stop-color="#6366F1" />
+      <stop offset="100%" stop-color="#3B82F6" />
+    </linearGradient>
+    <linearGradient id="wing-grad" x1="0%" y1="80%" x2="100%" y2="20%">
+      <stop offset="0%" stop-color="#6366F1" />
+      <stop offset="100%" stop-color="#4285F4" />
+    </linearGradient>
+  </defs>
+  <g transform="translate(40, 40) scale(0.85)">
+    <path d="M75 425 L150 160 L240 160 C360 160, 410 190, 410 250 C410 310, 340 340, 240 340 L160 340 L75 425 Z" fill="url(#recru-grad)" />
+    <path d="M230 160 L450 60 C465 52, 455 100, 435 140 L340 230 C300 230, 250 200, 230 160 Z" fill="url(#wing-grad)" opacity="0.9" />
+    <path d="M340 230 L425 185 C435 180, 430 205, 415 225 L340 270 Z" fill="#2563EB" opacity="0.85" />
+    <path d="M190 340 L310 425 L415 425 L260 340 Z" fill="#6366F1" />
+    <path d="M165 210 L230 210 C270 210, 290 220, 290 250 C290 280, 270 290, 230 290 L185 290 Z" fill="#FFFFFF" />
+  </g>
+</svg>
